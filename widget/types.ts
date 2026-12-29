@@ -38,6 +38,8 @@ export interface AiAssistantConfig {
   suggestions?: string[];
   /** 推荐问题引导文案（默认 "你可以问："） */
   suggestionsHint?: string;
+  /** 站内来源区块标题（默认 "参考资料"） */
+  sourcesTitle?: string;
   /** 外部推荐链接区块标题（默认 "深入阅读"） */
   recommendedTitle?: string;
   /** 输入框 placeholder */

@@ -1,7 +1,7 @@
 /**
  * 每日全局预算（KV 计数器）
  *
- * 目标：避免 LLM 调用烧光账户。按"调用次数"计数（每次成功的 LLM 调用 +1），
+ * 目标：避免 LLM 调用烧光账户。按"调用次数"计数（每次调用前 +1），
  * 不读取真实 token 用量，避免依赖 model usage 字段。
  *
  * KV key：`budget:YYYY-MM-DD`（UTC 日期），每次 put 都带 expiration（明天 0 点 UTC）。
@@ -10,8 +10,16 @@
 
 import type { Env } from "../types";
 
-/** 每日预算上限：成功 LLM 调用次数 */
+/** 每日预算上限默认值：LLM 调用次数（可用 DAILY_BUDGET_LIMIT 环境变量覆盖） */
 export const DAILY_BUDGET_LIMIT = 500;
+
+export function getDailyBudgetLimit(env: Env): number {
+  const raw = env.DAILY_BUDGET_LIMIT;
+  if (!raw) return DAILY_BUDGET_LIMIT;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n) || n <= 0) return DAILY_BUDGET_LIMIT;
+  return n;
+}
 
 /** 今日 UTC 日期 key，如 budget:2026-08-14 */
 function todayKey(date = new Date()): string {
@@ -47,9 +55,10 @@ export async function consumeBudget(
   env: Env,
   cost: number
 ): Promise<{ ok: boolean; remaining: number; limit: number }> {
+  const limit = getDailyBudgetLimit(env);
   // fail-open：dev / 未配置 binding 不阻塞
   if (!env.DAILY_BUDGET) {
-    return { ok: true, remaining: Infinity, limit: DAILY_BUDGET_LIMIT };
+    return { ok: true, remaining: Infinity, limit };
   }
 
   const key = todayKey();
@@ -59,11 +68,11 @@ export async function consumeBudget(
     const raw = await env.DAILY_BUDGET.get(key);
     const count = raw ? parseInt(raw, 10) || 0 : 0;
 
-    if (count + cost > DAILY_BUDGET_LIMIT) {
+    if (count + cost > limit) {
       return {
         ok: false,
-        remaining: Math.max(0, DAILY_BUDGET_LIMIT - count),
-        limit: DAILY_BUDGET_LIMIT,
+        remaining: Math.max(0, limit - count),
+        limit,
       };
     }
 
@@ -71,12 +80,12 @@ export async function consumeBudget(
     await env.DAILY_BUDGET.put(key, String(next), { expiration });
     return {
       ok: true,
-      remaining: DAILY_BUDGET_LIMIT - next,
-      limit: DAILY_BUDGET_LIMIT,
+      remaining: limit - next,
+      limit,
     };
   } catch (e) {
     // KV 读写失败时 fail-open，避免把整条请求打挂
     console.error("consumeBudget failed, fail-open", e);
-    return { ok: true, remaining: Infinity, limit: DAILY_BUDGET_LIMIT };
+    return { ok: true, remaining: Infinity, limit };
   }
 }

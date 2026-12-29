@@ -15,6 +15,13 @@ export interface LLMResult {
 
 export type LLMStream = ReadableStream<LLMChunk>;
 
+/** LLM 请求超时（毫秒），可用 LLM_TIMEOUT_MS 覆盖 */
+function getLLMTimeoutMs(env: Env): number {
+  const n = Number.parseInt(env.LLM_TIMEOUT_MS || "60000", 10);
+  if (!Number.isFinite(n) || n <= 0) return 60_000;
+  return Math.min(300_000, Math.max(5_000, n));
+}
+
 /** callLLM / callLLMComplete 的可选覆盖项（全部可选，缺省沿用现有默认值） */
 export interface LLMCallOptions {
   /** 流式输出（默认 true）；辅助调用传 false 一次性拿完整响应 */
@@ -97,8 +104,9 @@ async function callDeepSeek(
   ];
 
   // 等响应头超时兜底，避免上游挂起时无限等待
+  const timeoutMs = getLLMTimeoutMs(env);
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 60_000);
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
 
   // ★ 诊断：记录请求体大小、history 条数，然后开始计时
   const body: Record<string, unknown> = {
@@ -131,7 +139,7 @@ async function callDeepSeek(
   } catch (e) {
     clearTimeout(timer);
     if (e instanceof Error && e.name === "AbortError") {
-      throw new Error(`LLM request timeout after 60s: ${url}`);
+      throw new Error(`LLM request timeout after ${timeoutMs}ms: ${url}`);
     }
     throw e;
   }
@@ -365,33 +373,46 @@ export async function callLLMWithTools(
     body.thinking = { type: "disabled" };
   }
 
-  const resp = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
+  const timeoutMs = getLLMTimeoutMs(env);
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+      signal: abort.signal,
+    });
 
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    throw new Error(`LLM ${resp.status} at ${url}: ${text.slice(0, 300)}`);
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => "");
+      throw new Error(`LLM ${resp.status} at ${url}: ${text.slice(0, 300)}`);
+    }
+
+    const data = (await resp.json()) as {
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: ToolCall[]; reasoning_content?: string };
+        finish_reason?: string;
+      }>;
+    };
+    const choice = data.choices?.[0];
+    return {
+      content: choice?.message?.content ?? "",
+      toolCalls: choice?.message?.tool_calls,
+      reasoningContent: choice?.message?.reasoning_content,
+      finishReason: choice?.finish_reason,
+    };
+  } catch (e) {
+    if (e instanceof Error && e.name === "AbortError") {
+      throw new Error(`LLM request timeout after ${timeoutMs}ms: ${url}`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-
-  const data = (await resp.json()) as {
-    choices?: Array<{
-      message?: { content?: string; tool_calls?: ToolCall[]; reasoning_content?: string };
-      finish_reason?: string;
-    }>;
-  };
-  const choice = data.choices?.[0];
-  return {
-    content: choice?.message?.content ?? "",
-    toolCalls: choice?.message?.tool_calls,
-    reasoningContent: choice?.message?.reasoning_content,
-    finishReason: choice?.finish_reason,
-  };
 }
 
 /**

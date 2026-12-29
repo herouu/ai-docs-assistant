@@ -22,7 +22,6 @@ import { cases, type TestCase } from "./cases";
 import {
   computeRetrievalMetrics,
   aggregateRetrievalMetrics,
-  computeKeyTermHitRate,
   type RetrievalResult,
   type RetrievalMetrics,
   type GenerationMetrics,
@@ -193,8 +192,10 @@ async function main() {
   console.log(`   模式: ${RETRIEVAL_ONLY ? "仅检索评估" : "完整评估（检索 + 生成）"}`);
   console.log(`   测试用例: ${cases.length} 条\n`);
 
-  if (!ACCOUNT_ID || !API_TOKEN || !LLM_API_KEY) {
-    console.error("❌ 缺少环境变量：CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, OPENAI_API_KEY");
+  if (!ACCOUNT_ID || !API_TOKEN || (!RETRIEVAL_ONLY && !LLM_API_KEY)) {
+    const required = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"];
+    if (!RETRIEVAL_ONLY) required.push("OPENAI_API_KEY");
+    console.error(`❌ 缺少环境变量：${required.join(", ")}`);
     process.exit(1);
   }
 

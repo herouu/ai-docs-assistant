@@ -84,6 +84,12 @@ export async function rateLimit(
 
   // 2) in-memory 兜底（dev 环境 / 未配置 binding）
   const now = Date.now();
+  // 防止长期运行积累大量过期 IP 记录
+  if (RATE_LIMIT_BUCKET.size > 1000) {
+    for (const [key, value] of RATE_LIMIT_BUCKET) {
+      if (value.resetAt < now) RATE_LIMIT_BUCKET.delete(key);
+    }
+  }
   const entry = RATE_LIMIT_BUCKET.get(ip);
 
   if (!entry || entry.resetAt < now) {

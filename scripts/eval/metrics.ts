@@ -230,11 +230,16 @@ export function parseGradingResult(raw: string): Partial<GenerationMetrics> {
     // 去掉 markdown 代码块
     const cleaned = raw.replace(/```json|```/g, "").trim();
     const obj = JSON.parse(cleaned);
+    const groundedRatio = Number(obj.groundedRatio);
+    const hallucinationRatio = Number(obj.hallucinationRatio);
+    const safeGrounded = Number.isFinite(groundedRatio) ? groundedRatio : 0;
     return {
       groundingScore: Number(obj.groundingScore) || 0,
       relevanceScore: Number(obj.relevanceScore) || 0,
-      groundedRatio: Number(obj.groundedRatio) || 0,
-      hallucinationRatio: Number(obj.hallucinationRatio) ?? (1 - (Number(obj.groundedRatio) || 0)),
+      groundedRatio: safeGrounded,
+      hallucinationRatio: Number.isFinite(hallucinationRatio)
+        ? hallucinationRatio
+        : Math.max(0, 1 - safeGrounded),
       keyTermHitRate: Number(obj.keyTermHitRate) || 0,
     };
   } catch {

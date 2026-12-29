@@ -133,6 +133,38 @@ function requireEnv(name: string): string {
   return v;
 }
 
+const RETRY_DELAYS_MS = [800, 2400];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 带指数退避的 Cloudflare REST 请求（429 / 5xx / 网络错误重试 2 次） */
+async function cfFetch(url: string, init: RequestInit): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      const resp = await fetch(url, init);
+      if (
+        (resp.status === 429 || (resp.status >= 500 && resp.status < 600)) &&
+        attempt < RETRY_DELAYS_MS.length
+      ) {
+        await sleep(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      return resp;
+    } catch (e) {
+      lastErr = e;
+      if (attempt < RETRY_DELAYS_MS.length) {
+        await sleep(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("request failed");
+}
+
 export function hashId(...parts: (string | number)[]): string {
   return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 32);
 }
@@ -161,7 +193,7 @@ export async function embedTexts(
   const allVectors: number[][] = [];
   for (let i = 0; i < texts.length; i += EMBED_BATCH) {
     const batch = texts.slice(i, i + EMBED_BATCH);
-    const resp = await fetch(
+    const resp = await cfFetch(
       `${CF_API}/accounts/${accountId}/ai/run/${model}`,
       {
         method: "POST",
@@ -205,7 +237,7 @@ export async function upsertVectors(
 
   for (let i = 0; i < vectors.length; i += BATCH_SIZE) {
     const batch = vectors.slice(i, i + BATCH_SIZE);
-    const resp = await fetch(
+    const resp = await cfFetch(
       `${CF_API}/accounts/${accountId}/vectorize/v2/indexes/${idx}/upsert`,
       {
         method: "POST",
@@ -255,7 +287,7 @@ export async function deleteByIds(
   let total = 0;
   for (let i = 0; i < ids.length; i += 100) {
     const batch = ids.slice(i, i + 100);
-    const resp = await fetch(
+    const resp = await cfFetch(
       `${CF_API}/accounts/${accountId}/vectorize/v2/indexes/${idx}/delete_by_ids`,
       {
         method: "POST",
@@ -302,7 +334,7 @@ export async function deleteAllVectors(
     url.searchParams.set("count", "1000");
     if (cursor) url.searchParams.set("cursor", cursor);
 
-    const resp = await fetch(url.toString(), {
+    const resp = await cfFetch(url.toString(), {
       method: "GET",
       headers: { Authorization: `Bearer ${token}` },
     });

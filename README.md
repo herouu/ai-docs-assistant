@@ -171,12 +171,16 @@ Teek 主题或其他 Slot 的完整示例见 [`examples/vitepress`](./examples/v
 | `SITE_NAME` / `SITE_URL` / `SITE_INTRO` | var | 站点信息，用于 prompt / 寒暄回复 |
 | `CHITCHAT_REPLY` | var | 可选，自定义寒暄快路径回复 |
 | `ALLOWED_ORIGIN` | var | 允许的前端 Origin，多个用逗号分隔；`*` 放行全部；localhost / 127.0.0.1 / 192.168.x.x 始终放行 |
-| `TOP_K` | var | 检索返回条数，默认 `8` |
-| `MIN_SCORE` | var | 向量分数阈值，默认 `0.55`（未配置时代码兜底 `0.72`，建议显式配置） |
+| `TOP_K` | var | 站内检索返回条数，默认 `8`（最大 20） |
+| `EXTERNAL_TOP_K` | var | 外部推荐链接检索条数，默认 `3`（最大 10） |
+| `MIN_SCORE` | var | 向量分数阈值，默认 `0.55` |
 | `MAX_HISTORY` | var | 对话历史最大轮次，默认 `10` |
+| `DAILY_BUDGET_LIMIT` | var | 每日全局 LLM 调用预算上限，默认 `500` |
+| `LLM_TIMEOUT_MS` | var | 单次 LLM 请求超时（毫秒），默认 `60000` |
 | `DISABLE_THINKING` | var | `true` 时透传 `thinking: { type: "disabled" }` |
 | `AGENTIC_MODE` | var | `true` 开启 Agentic RAG 工具循环 |
 | `MAX_AGENT_STEPS` | var | Agent 最大步数，默认 `3` |
+| `DEBUG_LOG` | var | `true` 时在日志中输出完整回答文本（默认关闭） |
 | `AI_GATEWAY_ID` | secret/var | 可选，走 Cloudflare AI Gateway |
 
 完整部署步骤与故障排查见 [`worker/README.md`](./worker/README.md)。

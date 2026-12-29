@@ -160,6 +160,9 @@ export default {
         headers: {
           "Content-Type": "application/json",
           "Retry-After": String(rl.retryAfter),
+          ...Object.fromEntries(
+            corsHeaders(req.headers.get("origin") || "", allowed)
+          ),
         },
       });
     }
@@ -195,26 +198,31 @@ async function handleChat(
   ctx: ExecutionContext,
   allowedOrigin: string
 ): Promise<Response> {
-  let body: ChatRequest;
+  let rawBody: unknown;
   try {
-    body = await req.json();
+    rawBody = await req.json();
   } catch {
     return jsonError(req, "invalid json", 400, allowedOrigin);
   }
 
-  if (!body.message || typeof body.message !== "string") {
+  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return jsonError(req, "invalid body", 400, allowedOrigin);
+  }
+  const body = rawBody as ChatRequest;
+
+  if (typeof body.message !== "string" || !body.message.trim()) {
     return jsonError(req, "message required", 400, allowedOrigin);
   }
   if (body.message.length > MAX_MSG_LEN) {
     return jsonError(req, `message too long (max ${MAX_MSG_LEN})`, 400, allowedOrigin);
   }
 
-  // ★ M1：会话 ID（可选字段，前端兼容）；trim + 限长 64 + ASCII 控制字符过滤
+  // 会话 ID（可选字段，前端兼容）；trim + 限长 64 + ASCII 控制字符过滤
   const sessionId = sanitizeSessionId(body.sessionId);
 
-  console.log(`[chat] start msg=${body.message.length}B session=${sessionId} history=${body.history?.length ?? 0} stream=${body.stream !== false}`);  // ★
+  console.log(`[chat] start msg=${body.message.length}B session=${sessionId} history=${Array.isArray(body.history) ? body.history.length : 0} stream=${body.stream !== false}`);
 
-  const maxHistory = parseInt(env.MAX_HISTORY || "10", 10);
+  const maxHistory = parseIntEnv(env.MAX_HISTORY, 10, 1, 50);
 
   // 1. 历史加载：优先 KV 持久化历史（M1）；无则回退前端回传 history；再无则 []
   let history: StoredMessage[];
@@ -283,14 +291,27 @@ async function handleChat(
   return runRetrieveBranch(req, env, body, sessionId, history, excludeUrls, allowedOrigin);
 }
 
+/** 解析正整型环境变量，非法时回退默认值并钳制范围 */
+function parseIntEnv(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  const n = Number.parseInt(raw ?? "", 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
 /**
- * ★ M1：会话 ID 清洗 —— trim、限长 64、剔除 ASCII 控制字符。
- * 非法 / 缺省一律回退 "anonymous"，保证 KV key 安全。
+ * 会话 ID 清洗 —— trim、限长 64、剔除 ASCII 控制字符。
+ * 非法 / 缺省时生成一次性匿名会话，避免所有匿名用户共享同一份 KV 历史。
  */
 function sanitizeSessionId(raw: unknown): string {
   const s = typeof raw === "string" ? raw.trim() : "";
-  const cleaned = s.replace(/[\x00-\x1f\x7f]/g, "");  // 去 ASCII 控制字符
-  return cleaned.slice(0, 64) || "anonymous";
+  const cleaned = s.replace(/[\x00-\x1f\x7f]/g, "");
+  if (cleaned) return cleaned.slice(0, 64);
+  return `anon-${crypto.randomUUID()}`;
 }
 
 /**
@@ -303,17 +324,18 @@ function normalizeHistory(
   history: ChatMessage[] | StoredMessage[] | undefined,
   maxHistory: number
 ): StoredMessage[] {
-  return (history ?? [])
+  const list = Array.isArray(history) ? history : [];
+  return list
     .slice(-maxHistory * 2)
     .filter((m): m is StoredMessage => {
-      if (!m) return false;
+      if (!m || typeof m !== "object") return false;
       if (m.role !== "user" && m.role !== "assistant") return false;
       return typeof m.content === "string";
     })
     .map((m) => ({
       role: m.role,
       content: String(m.content).slice(0, MAX_MSG_LEN),
-      sources: m.sources,
+      sources: Array.isArray(m.sources) ? m.sources : undefined,
     }));
 }
 
@@ -373,21 +395,18 @@ async function runRetrieveBranch(
   console.log(`[chat] retrieve query=${searchQuery.slice(0, 120)}`);  // ★
 
   // 2. 向量检索——两次：内部内容用于回答，外部内容作为推荐链接（不送 LLM）
+  const internalTopK = parseIntEnv(env.TOP_K, 8, 1, 20);
+  const externalTopK = parseIntEnv(env.EXTERNAL_TOP_K, 3, 1, 10);
   let internalMatches: RetrievalMatch[];
   let externalMatches: RetrievalMatch[];
   try {
-    // ① 内部检索：topK=8，只取内部
-    internalMatches = await retrieve(searchQuery, env, 8, excludeUrls, "internal");
-    // ② 外部检索：topK=3，只取外部，按 score 阈值过滤
-    externalMatches = await retrieve(searchQuery, env, 3, undefined, "external");
+    // ① 内部检索：只取内部
+    internalMatches = await retrieve(searchQuery, env, internalTopK, excludeUrls, "internal");
+    // ② 外部检索：只取外部，按 score 阈值过滤
+    externalMatches = await retrieve(searchQuery, env, externalTopK, undefined, "external");
   } catch (e) {
     console.error("retrieve failed", e);
-    return jsonError(
-      req,
-      `retrieve failed: ${e instanceof Error ? `${e.message}\n${e.stack}` : String(e)}`,
-      500,
-      allowedOrigin
-    );
+    return jsonError(req, "retrieve failed", 500, allowedOrigin);
   }
   console.log(`[chat] internal matches=${internalMatches.length} external matches=${externalMatches.length}`);  // ★
 
@@ -417,6 +436,17 @@ async function runAnswerFlow(
   const systemPrompt =
     systemPromptOverride ?? buildSystemPrompt(matches, getSiteConfig(env));
 
+  // 先检查每日预算，避免超限后仍然调用 LLM 产生费用
+  const budget = await consumeBudget(env, 1);
+  if (!budget.ok) {
+    return budgetErrorResponse(
+      req,
+      `今日 AI 调用次数已达上限（${budget.limit} 次/天），请明天再试。`,
+      allowedOrigin,
+      body.stream !== false
+    );
+  }
+
   // 前端历史不含当前轮，需要把当前用户消息挂回 history 喂给 LLM
   const llmHistory = [
     ...history,
@@ -427,27 +457,10 @@ async function runAnswerFlow(
     llmResult = await callLLM(systemPrompt, llmHistory, env);
   } catch (e) {
     console.error("LLM failed", e);
-    return jsonError(
-      req,
-      `LLM call failed: ${e instanceof Error ? `${e.message}\n${e.stack}` : "unknown"}`,
-      502,
-      allowedOrigin
-    );
+    return jsonError(req, "LLM call failed", 502, allowedOrigin);
   }
 
-  // 每日预算检查（LLM 调用成功后才计数；超限则截断流并发送 error 事件）
-  const budget = await consumeBudget(env, 1);
-  if (!budget.ok) {
-    await llmResult.stream.cancel().catch(() => {});
-    return budgetErrorResponse(
-      req,
-      `今日 AI 调用次数已达上限（${budget.limit} 次/天），请明天再试。`,
-      allowedOrigin,
-      body.stream !== false
-    );
-  }
-
-  // ★ M1：把本次 sources 的 url 记为"已推荐"（幂等合并，最多保留 100 个）
+  // 把本次 sources 的 url 记为"已推荐"（幂等合并，最多保留 100 个）
   if (sources.length > 0) {
     try {
       await markReadUrls(env, sessionId, sources.map((s) => s.url));
@@ -461,13 +474,12 @@ async function runAnswerFlow(
   // 流式 or 一次性返回
   if (body.stream !== false) {
     return streamResponse(req, sources, llmResult.stream, allowedOrigin, async (full) => {
-      // ★ 调试日志：打印 AI 实际回复文本（用于排查 chitchat 等分支）
-      console.log(`[chat] answer: ${full}`);
-      // ★ M1：流结束累积完整答案后写回会话历史（失败不破坏 SSE）
+      if (env.DEBUG_LOG === "true") console.log(`[chat] answer: ${full}`);
+      // 流结束累积完整答案后写回会话历史（失败不破坏 SSE）
       try {
         await persistRound(env, sessionId, body.message, full, sources);
       } catch (e) {
-        console.warn("[chat] persist history failed (stream)", e);  // ★
+        console.warn("[chat] persist history failed (stream)", e);
       }
     }, recommendedLinks);
   }
@@ -485,19 +497,18 @@ async function runAnswerFlow(
   if (full.trim() === "") {
     full = "抱歉，这次没有生成内容，请换个问法重试。";
   }
-  // ★ 调试日志：打印 AI 实际回复文本
-  console.log(`[chat] answer: ${full}`);
+  if (env.DEBUG_LOG === "true") console.log(`[chat] answer: ${full}`);
 
-  // ★ M1：写回会话历史（user + assistant 两条）
+  // 写回会话历史（user + assistant 两条）
   try {
     await persistRound(env, sessionId, body.message, full, sources);
   } catch (e) {
-    console.warn("[chat] persist history failed (json)", e);  // ★
+    console.warn("[chat] persist history failed (json)", e);
   }
 
   return Response.json(
     { answer: full, sources, recommendedLinks },
-    { headers: corsHeaders("", allowedOrigin) }
+    { headers: corsHeaders(req.headers.get("origin") || "", allowedOrigin) }
   );
 }
 
@@ -535,100 +546,106 @@ function streamResponse(
   const encoder = new TextEncoder();
   // 兜底：流正常结束但累计无内容时使用
   const FALLBACK_DELTA = "抱歉，这次没有生成内容，请换个问法重试。";
-  const STREAM_IDLE_MS = 60_000;  // ★ deepseek-v4-flash 推理模型 + 多文档 context 可能首字 30-60s+，调到 60s
+  const STREAM_IDLE_MS = 60_000;
 
+  let upstreamReader: ReadableStreamDefaultReader<LLMChunk> | null = null;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      console.log(`[chat] streamResponse start hasSources=${sources.length} recommendedLinks=${recommendedLinks.length}`);  // ★ 诊断
-      controller.enqueue(
-        encoder.encode(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`)
-      );
-      // ★ 外部检索结果直接作为推荐链接推送，不走 LLM
+      console.log(`[chat] streamResponse start hasSources=${sources.length} recommendedLinks=${recommendedLinks.length}`);
+      let closed = false;
+      let timedOut = false;
+      const send = (chunk: string) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          closed = true;
+        }
+      };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
+      };
+
+      send(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
+      // 外部检索结果直接作为推荐链接推送，不走 LLM
       if (recommendedLinks.length > 0) {
-        controller.enqueue(
-          encoder.encode(`event: recommendedLinks\ndata: ${JSON.stringify(recommendedLinks)}\n\n`)
-        );
+        send(`event: recommendedLinks\ndata: ${JSON.stringify(recommendedLinks)}\n\n`);
       }
 
       const reader = llmStream.getReader();
-      // ★ 累计本次是否收到过任何非空 delta
+      upstreamReader = reader;
       let hasDelta = false;
-      // ★ M1：累积完整回答（流结束写回会话历史用）
       let full = "";
-      // ★ 诊断：记录 start 时间，TTFT（time-to-first-token）= 首 chunk 到达 - start
       const startTs = Date.now();
-      // ★ watchdog 计时器
       let watchdog: ReturnType<typeof setTimeout> | null = null;
       const armWatchdog = () => {
         if (watchdog) clearTimeout(watchdog);
         watchdog = setTimeout(() => {
-          console.warn(`[chat] watchdog fired (idle ${STREAM_IDLE_MS}ms)`);  // ★ 诊断
-          controller.enqueue(
-            encoder.encode(
-              `event: error\ndata: ${JSON.stringify("stream idle timeout")}\n\n`
-            )
-          );
-          controller.close();
+          timedOut = true;
+          console.warn(`[chat] watchdog fired (idle ${STREAM_IDLE_MS}ms)`);
+          send(`event: error\ndata: ${JSON.stringify("stream idle timeout")}\n\n`);
           reader.cancel().catch(() => {});
+          close();
         }, STREAM_IDLE_MS);
       };
 
       try {
-        armWatchdog();  // ★
-        while (true) {
+        armWatchdog();
+        while (!timedOut) {
           const { value, done } = await reader.read();
-          armWatchdog();  // ★ 每收到 chunk 重置
+          if (timedOut) break;
+          armWatchdog();
           if (done) break;
           if (value.delta) {
             if (!hasDelta) {
-              // ★ 诊断：第一次拿到 delta 时打日志（TTFT = 思考时长）
               const ttftMs = Date.now() - startTs;
               console.log(`[chat] first delta: ${value.delta.length}B ttft=${ttftMs}ms`);
             }
-            hasDelta = true;  // ★
-            full += value.delta;  // ★ M1
-            controller.enqueue(
-              encoder.encode(
-                `event: delta\ndata: ${JSON.stringify(value.delta)}\n\n`
-              )
-            );
+            hasDelta = true;
+            full += value.delta;
+            send(`event: delta\ndata: ${JSON.stringify(value.delta)}\n\n`);
           }
           if (value.done) break;
         }
-        console.log(`[chat] streamResponse read loop end hasDelta=${hasDelta} fullLen=${full.length}`);  // ★ 诊断
-        // ★ 流结束但全程空内容 → 补一条兜底 delta
-        if (!hasDelta) {
-          full = FALLBACK_DELTA;  // ★ M1：兜底内容也计入历史
-          controller.enqueue(
-            encoder.encode(
-              `event: delta\ndata: ${JSON.stringify(FALLBACK_DELTA)}\n\n`
-            )
-          );
+        if (timedOut) return;
+        if (watchdog) {
+          clearTimeout(watchdog);
+          watchdog = null;
         }
-        // ★ M1：流正常结束 → 回调写回会话历史（失败不破坏 SSE）
+        console.log(`[chat] streamResponse read loop end hasDelta=${hasDelta} fullLen=${full.length}`);
+        // 流结束但全程空内容 → 补一条兜底 delta
+        if (!hasDelta) {
+          full = FALLBACK_DELTA;
+          send(`event: delta\ndata: ${JSON.stringify(FALLBACK_DELTA)}\n\n`);
+        }
+        // 流正常结束 → 回调写回会话历史（失败不破坏 SSE）
         if (onComplete) {
-          console.log(`[chat] streamResponse invoking onComplete fullLen=${full.length}`);  // ★ 诊断
           try {
             await onComplete(full);
-            console.log(`[chat] streamResponse onComplete finished`);  // ★ 诊断
           } catch (e) {
-            console.warn("[chat] onComplete (persist session) failed", e);  // ★
+            console.warn("[chat] onComplete (persist session) failed", e);
           }
         }
-        controller.enqueue(encoder.encode(`event: end\ndata: {}\n\n`));
+        send(`event: end\ndata: {}\n\n`);
       } catch (e) {
-        console.error(`[chat] streamResponse ERROR hasDelta=${hasDelta} fullLen=${full.length}`, e);  // ★ 诊断
-        try {
-          controller.enqueue(
-            encoder.encode(
-              `event: error\ndata: ${JSON.stringify(String(e))}\n\n`
-            )
-          );
-        } catch { /* controller may already be closed */ }
+        console.error(`[chat] streamResponse ERROR hasDelta=${hasDelta} fullLen=${full.length}`, e);
+        if (!timedOut) {
+          send(`event: error\ndata: ${JSON.stringify(String(e))}\n\n`);
+        }
       } finally {
-        if (watchdog) clearTimeout(watchdog);  // ★
-        controller.close();
+        if (watchdog) clearTimeout(watchdog);
+        close();
       }
+    },
+    cancel() {
+      // 客户端断开时取消上游 LLM 流，避免继续消耗资源
+      upstreamReader?.cancel().catch(() => {});
     },
   });
 

@@ -77,13 +77,21 @@ export interface Env {
   /** 自定义寒暄快路径回复（可选） */
   CHITCHAT_REPLY?: string;
   TOP_K: string;
+  /** 外部推荐链接检索条数，默认 3 */
+  EXTERNAL_TOP_K?: string;
   MIN_SCORE?: string;
   MAX_HISTORY: string;
-  /** ★ Agentic：传 "true" 时启用 agent loop（工具调用多步推理）；默认 off 走原 RAG 分支 */
+  /** 每日全局 LLM 调用预算上限，默认 500 */
+  DAILY_BUDGET_LIMIT?: string;
+  /** LLM 请求超时毫秒数，默认 60000 */
+  LLM_TIMEOUT_MS?: string;
+  /** 设为 "true" 时在日志中打印完整回答文本（默认不打印，避免泄露用户内容） */
+  DEBUG_LOG?: string;
+  /** Agentic：传 "true" 时启用 agent loop（工具调用多步推理）；默认 off 走原 RAG 分支 */
   AGENTIC_MODE?: string;
-  /** ★ Agentic：agent loop 最大工具循环步数，默认 3 */
+  /** Agentic：agent loop 最大工具循环步数，默认 3 */
   MAX_AGENT_STEPS?: string;
-  /** ★ M1.2：传 "true" 时禁用模型推理思考；透传给 LLM 的 `thinking: { type: "disabled" }` */
+  /** 传 "true" 时禁用模型推理思考；透传给 LLM 的 `thinking: { type: "disabled" }` */
   DISABLE_THINKING?: string;
   OPENAI_API_KEY?: string;
   OPENAI_BASE_URL?: string;

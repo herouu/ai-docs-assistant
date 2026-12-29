@@ -24,11 +24,15 @@ SITE_INTRO = "这是一个技术文档站，内容涵盖前端、后端、运维
 # 允许跨域的前端 Origin，多个用逗号分隔
 ALLOWED_ORIGIN = "https://docs.example.com"
 TOP_K = "8"
+# EXTERNAL_TOP_K = "3"        # 外部推荐链接检索条数
 MIN_SCORE = "0.55"            # 检索分数阈值，低于此分的资料会被剔除
 MAX_HISTORY = "10"
+# DAILY_BUDGET_LIMIT = "500"  # 每日全局 LLM 调用次数上限
+# LLM_TIMEOUT_MS = "60000"    # 单次 LLM 请求超时（毫秒）
 DISABLE_THINKING = "true"     # 传 thinking:{type:"disabled"}；非推理模型可忽略
 AGENTIC_MODE = "false"        # true 时启用 Agentic RAG（工具调用多步推理）
 # MAX_AGENT_STEPS = "3"       # Agentic 模式最大工具循环步数
+# DEBUG_LOG = "false"         # true 时日志输出完整回答文本
 
 # ── 敏感变量用 secret 命令注入 ─────────────────────
 # wrangler secret put OPENAI_API_KEY     OpenAI 兼容端点的 API key

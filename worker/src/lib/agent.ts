@@ -101,7 +101,8 @@ async function dispatchToolCall(
   excludeUrls: { urls: Set<string>; factor: number } | undefined
 ): Promise<ToolExecResult> {
   if (name === "search_docs") {
-    const topK = typeof args.top_k === "number" ? args.top_k : 8;
+    const rawTopK = typeof args.top_k === "number" && Number.isFinite(args.top_k) ? args.top_k : 8;
+    const topK = Math.min(20, Math.max(1, Math.floor(rawTopK)));
     const matches = await retrieve(String(args.query ?? ""), env, topK, excludeUrls, "internal");
     const sources = toSources(matches);
     const text = sources
@@ -115,7 +116,9 @@ async function dispatchToolCall(
     };
   }
   if (name === "search_external") {
-    const topK = typeof args.top_k === "number" ? args.top_k : 3;
+    const defaultTopK = Math.min(10, Math.max(1, parseInt(env.EXTERNAL_TOP_K || "3", 10) || 3));
+    const rawTopK = typeof args.top_k === "number" && Number.isFinite(args.top_k) ? args.top_k : defaultTopK;
+    const topK = Math.min(10, Math.max(1, Math.floor(rawTopK)));
     const matches = await retrieve(String(args.query ?? ""), env, topK, undefined, "external");
     const sources = toSources(matches);
     return {
@@ -205,7 +208,6 @@ async function runAgentLoop(
               `今日 AI 调用次数已达上限（${budget.limit} 次/天），请明天再试。`
             );
             send("end", {});
-            controller.close();
             return;
           }
 
@@ -223,6 +225,15 @@ async function runAgentLoop(
           if (res.toolCalls?.length) {
             messages.push(assistantMsg);
             for (const tc of res.toolCalls) {
+              if (forceFinal) {
+                // 同一轮后续 tool_calls 也必须回传 tool 消息，保证消息序列合法
+                messages.push({
+                  role: "tool",
+                  tool_call_id: tc.id,
+                  content: "因连续空检索已停止继续调用工具。",
+                });
+                continue;
+              }
               const args = safeParseArgs(tc.function.arguments);
               send("tool_call", { name: tc.function.name, arguments: args });
               const exec = await dispatchToolCall(tc.function.name, args, env, excludeUrls);
@@ -241,7 +252,6 @@ async function runAgentLoop(
               if (consecutiveEmptySearches >= 2) {
                 console.log(`[agent] 连续 ${consecutiveEmptySearches} 次空检索，停止搜索`);
                 forceFinal = true;
-                break;
               }
             }
             if (forceFinal) break;
@@ -258,6 +268,15 @@ async function runAgentLoop(
         // 步数耗尽（或连续空检索提前终止）仍未得出最终答案
         // → 用已收集资料做一次"强制综合"回答（tools 置空，模型基于上下文作答，不再调用工具）
         if (!finalContent) {
+          const synthBudget = await consumeBudget(env, 1);
+          if (!synthBudget.ok) {
+            send(
+              "error",
+              `今日 AI 调用次数已达上限（${synthBudget.limit} 次/天），请明天再试。`
+            );
+            send("end", {});
+            return;
+          }
           try {
             console.log(`[agent] steps exhausted, final synthesis`);
             const synth = await callLLMWithTools(env, systemPrompt, messages, []);
@@ -292,9 +311,17 @@ async function runAgentLoop(
         send("end", {});
       } catch (e) {
         console.error("[agent] loop error", e);
-        send("error", String((e as Error)?.message || e));
+        try {
+          send("error", String((e as Error)?.message || e));
+        } catch {
+          /* stream may already be closed */
+        }
       } finally {
-        controller.close();
+        try {
+          controller.close();
+        } catch {
+          /* stream may already be closed */
+        }
       }
     },
   });

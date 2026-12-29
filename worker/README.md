@@ -148,12 +148,16 @@ pnpm embeddings:reset
 | `SITE_INTRO` | 通用技术文档站简介 | 注入 system prompt 的站点简介 |
 | `CHITCHAT_REPLY` | 内置文案 | 可选，覆盖寒暄快路径回复 |
 | `ALLOWED_ORIGIN` | — | 生产域名；多个用逗号分隔；localhost / 127.0.0.1 / 192.168.x.x 由代码内置放行 |
-| `TOP_K` | `8` | 检索返回数量 |
-| `MIN_SCORE` | `0.55` | 向量分数阈值（代码未配置时兜底 `0.72`，建议显式填写） |
+| `TOP_K` | `8` | 站内检索返回数量（最大 20） |
+| `EXTERNAL_TOP_K` | `3` | 外部推荐链接检索数量（最大 10） |
+| `MIN_SCORE` | `0.55` | 向量分数阈值（代码未配置时同样兜底 `0.55`） |
 | `MAX_HISTORY` | `10` | 对话历史最大轮次 |
+| `DAILY_BUDGET_LIMIT` | `500` | 每日全局 LLM 调用次数上限 |
+| `LLM_TIMEOUT_MS` | `60000` | 单次 LLM 请求超时毫秒数（Agent 工具调用同样生效） |
 | `DISABLE_THINKING` | `true` | 透传 `thinking: { type: "disabled" }`，非推理模型可忽略 |
 | `AGENTIC_MODE` | `false` | `true` 开启 Agentic RAG 工具调用循环 |
 | `MAX_AGENT_STEPS` | `3` | Agent 最大循环步数 |
+| `DEBUG_LOG` | — | 设为 `true` 时日志输出完整回答（默认只记录长度，避免泄露用户内容） |
 
 ### Worker secrets
 
@@ -250,7 +254,7 @@ simple = { limit = 30, period = 60 }
 
 ### 2. 每日全局预算（KV 计数器）
 
-`budget.ts` 中 `DAILY_BUDGET_LIMIT = 500`：按成功 LLM 调用次数计数，key 为 `budget:YYYY-MM-DD`（UTC），每天 0 点过期。未配置 `DAILY_BUDGET` binding 时 fail-open。
+默认上限 `500` 次/天（可用 `DAILY_BUDGET_LIMIT` 覆盖）：在调用 LLM 前先检查并计数，超限直接返回 429 / SSE error，不会继续产生 LLM 费用；key 为 `budget:YYYY-MM-DD`（UTC），每天 0 点过期。未配置 `DAILY_BUDGET` binding 时 fail-open。
 
 ## 外部知识源标记
 

@@ -17,9 +17,10 @@ function readDevVars(): Record<string, string> {
   try {
     const content = readFileSync(resolve(process.cwd(), "worker/.dev.vars"), "utf8");
     const vars: Record<string, string> = {};
-    for (const line of content.split("\n")) {
+    for (const line of content.split(/\r?\n/)) {
       const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-      if (m) vars[m[1]] = m[2];
+      if (!m) continue;
+      vars[m[1]] = m[2].replace(/^["']|["']$/g, "");
     }
     return vars;
   } catch {
@@ -64,30 +65,43 @@ async function complete(prompt: string, maxTokens = 300): Promise<string> {
   if (!API_KEY) throw new Error("OPENAI_API_KEY not configured (build env)");
 
   const url = `${BASE_URL.replace(/\/$/, "")}/v1/chat/completions`;
-  const resp = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.4,
-      max_tokens: maxTokens,
-      stream: false,
-    }),
-  });
+  const timeoutMs = Number.parseInt(process.env.LLM_TIMEOUT_MS || "60000", 10) || 60_000;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.4,
+        max_tokens: maxTokens,
+        stream: false,
+      }),
+      signal: abort.signal,
+    });
 
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    throw new Error(`LLM ${resp.status}: ${text.slice(0, 200)}`);
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => "");
+      throw new Error(`LLM ${resp.status}: ${text.slice(0, 200)}`);
+    }
+
+    const json = (await resp.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    return json.choices?.[0]?.message?.content?.trim() ?? "";
+  } catch (e) {
+    if (e instanceof Error && e.name === "AbortError") {
+      throw new Error(`LLM request timeout after ${timeoutMs}ms`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-
-  const json = (await resp.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  return json.choices?.[0]?.message?.content?.trim() ?? "";
 }
 
 /** 兜底摘要：压缩空白后取正文前 150 字符 */
@@ -111,6 +125,11 @@ export async function generateSummary(
   const hit = cache[url];
   if (hit && hit.hash === hash && hit.summary) {
     return hit.summary;
+  }
+
+  // 未配置 LLM 时直接使用本地摘要，避免逐篇打印失败告警
+  if (!API_KEY) {
+    return (fallback || summarizeFallback(content)).trim();
   }
 
   const prompt = `你是一名中文技术文档编辑。为下面的文章写一段摘要（80~120 字），概括：文章主题、解决的问题、核心结论。只输出摘要正文，不要标题、列表或额外说明。

@@ -66,16 +66,22 @@ function rrfFusion(
   bm25Scores: Map<string, number>,
   limit: number
 ): RetrievalMatch[] {
+  // 预计算 BM25 排名，避免在候选循环中反复排序（O(n^2 log n) → O(n log n)）
+  const bm25Rank = new Map<string, number>();
+  Array.from(bm25Scores.entries())
+    .sort((a, b) => b[1] - a[1])
+    .forEach(([id], idx) => bm25Rank.set(id, idx));
+
   // vecMatches 已按向量分数降序
   const fused = new Map<string, { match: RetrievalMatch; rrfScore: number }>();
 
   for (let rank = 0; rank < vecMatches.length; rank++) {
     const m = vecMatches[rank];
     const bm25 = bm25Scores.get(m.id) ?? 0;
-    const bm25Rank = getBm25Rank(bm25Scores, m.id);
+    const bRank = bm25 > 0 ? (bm25Rank.get(m.id) ?? bm25Rank.size) : bm25Rank.size;
     const rrfScore =
       VEC_WEIGHT / (RRF_K + rank + 1) +
-      BM25_WEIGHT / (RRF_K + bm25Rank + 1);
+      BM25_WEIGHT / (RRF_K + bRank + 1);
     fused.set(m.id, { match: m, rrfScore });
   }
 
@@ -83,12 +89,6 @@ function rrfFusion(
     .sort((a, b) => b.rrfScore - a.rrfScore)
     .slice(0, limit)
     .map((v) => v.match);
-}
-
-function getBm25Rank(scores: Map<string, number>, id: string): number {
-  const sorted = Array.from(scores.entries()).sort((a, b) => b[1] - a[1]);
-  const idx = sorted.findIndex(([k]) => k === id);
-  return idx >= 0 ? idx : sorted.length;
 }
 
 /**
@@ -159,8 +159,10 @@ export async function retrieve(
   excludeUrls?: ExcludeUrlsOption,
   sourceType?: "internal" | "external"
 ): Promise<RetrievalMatch[]> {
-  const k = topK ?? parseInt(env.TOP_K || "8", 10);
-  const MIN_SCORE = parseFloat(env.MIN_SCORE ?? "0.72");
+  const requestedK = topK ?? parseInt(env.TOP_K || "8", 10);
+  const k = Math.min(50, Math.max(1, Number.isFinite(requestedK) ? Math.floor(requestedK) : 8));
+  const parsedMinScore = parseFloat(env.MIN_SCORE ?? "0.55");
+  const MIN_SCORE = Number.isFinite(parsedMinScore) ? parsedMinScore : 0.55;
 
   // ① 向量检索初筛（多取一些，RRF 后再做限制）
   // ★ Vectorize 限制：returnMetadata=all 时 topK 最大 50（code 40025），钳制避免 agent 传大 top_k 时越界
@@ -232,7 +234,8 @@ export async function retrieve(
 }
 
 /**
- * 把 sources 提取成轻量结构给前端展示
+ * 把 sources 提取成轻量结构给前端展示。
+ * 保留传入 matches 的顺序（即 rerank / RRF 后的相关度顺序），不按原始向量分重排。
  */
 export function toSources(matches: RetrievalMatch[]) {
   const seen = new Map<string, RetrievalMatch>();
@@ -242,15 +245,13 @@ export function toSources(matches: RetrievalMatch[]) {
       seen.set(m.metadata.url, m);
     }
   }
-  return Array.from(seen.values())
-    .map((m) => ({
-      title: m.metadata.title,
-      url: m.metadata.url,
-      type: m.metadata.source_type,
-      summary: m.metadata.summary,
-      score: Number(m.score.toFixed(3)),
-    }))
-    .sort((a, b) => b.score - a.score);
+  return Array.from(seen.values()).map((m) => ({
+    title: m.metadata.title,
+    url: m.metadata.url,
+    type: m.metadata.source_type,
+    summary: m.metadata.summary,
+    score: Number(m.score.toFixed(3)),
+  }));
 }
 
 /**

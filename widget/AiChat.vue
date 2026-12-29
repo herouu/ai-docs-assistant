@@ -80,6 +80,25 @@
                 <div v-if="msg.role === 'assistant'" class="ai-chat__msg-content" v-html="renderMarkdown(msg.content)"></div>
                 <div v-else class="ai-chat__msg-content">{{ msg.content }}</div>
 
+                <!-- 站内 / 外站来源 -->
+                <div v-if="msg.sources?.length" class="ai-chat__sources">
+                  <div class="ai-chat__sources-title">{{ sourcesTitle }}</div>
+                  <ul>
+                    <li v-for="src in msg.sources" :key="src.url">
+                      <a :href="src.url" target="_blank" rel="noopener noreferrer">
+                        <span
+                          class="ai-chat__source-tag"
+                          :class="`ai-chat__source-tag--${src.type}`"
+                        >{{ src.type === "external" ? "参考外站" : "站内" }}</span>
+                        <span class="ai-chat__source-main">
+                          <span>{{ src.title }}</span>
+                          <span v-if="src.summary" class="ai-chat__source-summary">{{ src.summary }}</span>
+                        </span>
+                      </a>
+                    </li>
+                  </ul>
+                </div>
+
                 <!-- 推荐链接区块：外部检索结果，不送 LLM，直接展示给用户 -->
                 <div v-if="msg.recommendedLinks?.length" class="ai-chat__recommended">
                   <div class="ai-chat__recommended-title">🔗 {{ recommendedTitle }}</div>
@@ -153,6 +172,7 @@ const props = withDefaults(defineProps<AiAssistantConfig>(), {
   welcome: "👋 你好！我是本站的 AI 助手。",
   suggestions: () => [],
   suggestionsHint: "你可以问：",
+  sourcesTitle: "参考资料",
   recommendedTitle: "深入阅读",
   placeholder: "问我任何问题...（Shift+Enter 换行）",
   storageKey: "ai-docs-assistant-history",
@@ -188,7 +208,21 @@ onMounted(() => {
   visible.value = true;
   try {
     const raw = localStorage.getItem(props.storageKey);
-    if (raw) messages.value = JSON.parse(raw);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        messages.value = parsed
+          .filter((m): m is AiChatMessage => {
+            if (!m || typeof m !== "object") return false;
+            const item = m as Partial<AiChatMessage>;
+            return (
+              (item.role === "user" || item.role === "assistant") &&
+              typeof item.content === "string"
+            );
+          })
+          .slice(-props.maxHistory);
+      }
+    }
   } catch {
     /* ignore */
   }
@@ -306,14 +340,18 @@ async function send(text: string) {
   const assistantMsg: AiChatMessage = { role: "assistant", content: "" };
   messages.value.push(assistantMsg);
 
+  const ac = new AbortController();
+  let timer = setTimeout(() => ac.abort(), props.timeoutMs);
+  const resetTimer = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ac.abort(), props.timeoutMs);
+  };
+
   try {
     const history = messages.value
       .slice(0, -2) // 排除刚加的 user 和 assistant
       .filter((m) => m.role === "user" || m.role === "assistant")
       .slice(-props.maxHistory);
-
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), props.timeoutMs);
 
     const resp = await fetch(`${props.endpoint}/api/chat`, {
       method: "POST",
@@ -326,7 +364,6 @@ async function send(text: string) {
       }),
       signal: ac.signal,
     });
-    clearTimeout(timer);
 
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
@@ -338,6 +375,7 @@ async function send(text: string) {
 
     while (true) {
       const { value, done } = await reader.read();
+      resetTimer(); // 流式期间空闲超时：每收到数据重置计时器
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
 
@@ -388,6 +426,7 @@ async function send(text: string) {
       assistantMsg.content = "（回答失败，请稍后重试）";
     }
   } finally {
+    clearTimeout(timer);
     loading.value = false;
     persist();
     scrollToBottom();
