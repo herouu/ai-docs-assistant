@@ -237,22 +237,20 @@ Common 配置示例：
 
 ## 限流与每日预算
 
-### 1. 内存限流（内置）
+### 1. Rate Limiting（Cloudflare 分布式 + 内存兜底）
 
-默认 30 req/min/IP（单实例有效）。多实例/生产建议配置 Cloudflare Rate Limiting：
-
-- 控制台 → Workers & Pages → 选 worker → Settings → Limits → Rate Limiting Rules → 创建规则（如 30 次 / 60 秒）
-- 可选择在 `wrangler.toml` 声明 binding：
+`wrangler.toml` 默认已声明 Rate Limiting 绑定（每 IP 30 次/60 秒，需要 wrangler ≥4.36 / Node ≥22）：
 
 ```toml
-[[unsafe.bindings]]
-type = "ratelimit"
+[[ratelimits]]
 name = "RATE_LIMITER"
-namespace_id = "xxxx"
-simple = { limit = 30, period = 60 }
+namespace_id = "1001"   # 账号内唯一的正整数，不同 binding 可用不同值隔离计数
+  [ratelimits.simple]
+  limit = 30
+  period = 60           # 仅支持 10 或 60
 ```
 
-未配置 binding 时自动回退内存限流。
+Cloudflare Rate Limiting API 为近似限流：按 Cloudflare 节点本地计数、后台异步同步，短时并发可能略超阈值，高并发下会返回 429。未配置 binding（本地 dev 或旧部署）时自动回退到内存限流（30 req/min/isolate）。
 
 ### 2. 每日全局预算（KV 计数器）
 
@@ -271,7 +269,8 @@ simple = { limit = 30, period = 60 }
 
 | 现象 | 原因 | 修复 |
 |---|---|---|
-| `wrangler deploy` 失败 | API token 无 Workers 写权限 / KV id 未填 | 检查 token 权限与 `wrangler.toml` 的 KV id |
+| `wrangler deploy` 失败 | API token 无 Workers 写权限 / KV id 未填 / Node 版本过低 | 检查 token 权限与 `wrangler.toml` 的 KV id；wrangler 4 需要 Node ≥22.19 |
+| `ratelimits` 配置被忽略 | wrangler 版本低于 4.36 | 升级到 wrangler 4 并使用 `[[ratelimits]]` 语法 |
 | Worker 部署后 502 / LLM 401 | `OPENAI_API_KEY` 没设或类型错 | `wrangler secret list`；确认是 LLM 端点的 key |
 | Worker 报 LLM 404 | endpoint 或模型名错 | 确认 `OPENAI_BASE_URL` 不带 `/v1`，模型名在套餐内 |
 | `expected X dimensions, got Y` | index 维度与 embedding 不匹配 | 删除重建 index（1024 维）后 `pnpm embeddings:reset` |

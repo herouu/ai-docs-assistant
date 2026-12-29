@@ -11,6 +11,14 @@ index_name = "ai-docs-index"
 [ai]
 binding = "AI"
 
+# ── Rate Limiting（每 IP 30 次/60 秒；需要 wrangler >= 4.36 / Node >= 22）──
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 # ── 环境变量（公开） ──────────────────────────────
 [vars]
 # LLM：任意 OpenAI 兼容端点（默认示例为 OpenCode Go）

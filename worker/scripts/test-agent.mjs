@@ -3,7 +3,7 @@
  *
  * 前置：
  *   1. 开启 AGENTIC_MODE（worker/wrangler.toml [vars] 加 AGENTIC_MODE = "true"，或部署环境变量）
- *   2. 起本地 worker：cd worker && npx wrangler dev --experimental-vectorize-bind-to-prod
+ *   2. 起 Worker 开发服务：cd worker && npx wrangler dev --remote
  *   3. 可选 env：WORKER_URL（默认 http://localhost:8787/api/chat）、ORIGIN（默认 http://localhost:8787）
  *
  * 用法（worker/ 目录下）：node scripts/test-agent.mjs

@@ -60,7 +60,7 @@ ai-docs-assistant/
 
 ## 快速开始
 
-要求：Node 20+、pnpm 9+、Cloudflare 账号（Workers / Vectorize / Workers AI / KV）。
+要求：Node ≥20.19（索引/评估脚本）、Node ≥22.19（Worker 部署使用 wrangler 4，支持 `[[ratelimits]]`）、pnpm 9+、Cloudflare 账号（Workers / Vectorize / Workers AI / KV）。
 
 ### 1. 安装依赖
 
