@@ -74,6 +74,8 @@ async function complete(prompt: string, maxTokens = 300): Promise<string> {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${API_KEY}`,
+        "User-Agent": process.env.LLM_USER_AGENT || "ai-docs-assistant-indexer/0.1",
+        "x-opencode-session": process.env.OPENCODE_SESSION_ID || "ai-docs-assistant-indexer",
       },
       body: JSON.stringify({
         model: MODEL,

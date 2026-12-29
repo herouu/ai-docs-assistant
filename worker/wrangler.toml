@@ -33,6 +33,8 @@ DISABLE_THINKING = "true"     # 传 thinking:{type:"disabled"}；非推理模型
 AGENTIC_MODE = "false"        # true 时启用 Agentic RAG（工具调用多步推理）
 # MAX_AGENT_STEPS = "3"       # Agentic 模式最大工具循环步数
 # DEBUG_LOG = "false"         # true 时日志输出完整回答文本
+# LLM_USER_AGENT = "ai-docs-assistant/0.1"  # OpenCode Go 要求的客户端标识
+# OPENCODE_SESSION_ID = "ai-docs-assistant" # 无会话 ID 时的 x-opencode-session 兜底
 
 # ── 敏感变量用 secret 命令注入 ─────────────────────
 # wrangler secret put OPENAI_API_KEY     OpenAI 兼容端点的 API key

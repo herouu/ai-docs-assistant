@@ -72,6 +72,8 @@ async function runTest(label, body) {
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        "User-Agent": process.env.LLM_USER_AGENT || "ai-docs-assistant-test/0.1",
+        "x-opencode-session": process.env.OPENCODE_SESSION_ID || "ai-docs-assistant-test",
       },
       body: JSON.stringify(body),
     });

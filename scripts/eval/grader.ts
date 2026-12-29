@@ -44,6 +44,8 @@ export async function gradeAnswer(
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${llmApiKey}`,
+      "User-Agent": process.env.LLM_USER_AGENT || "ai-docs-assistant-eval/0.1",
+      "x-opencode-session": process.env.OPENCODE_SESSION_ID || "ai-docs-assistant-eval",
     },
     body: JSON.stringify({
       model,
@@ -101,6 +103,8 @@ ${sources.map((s, i) => `[${i}] ${s.title}\n${s.text}`).join("\n\n")}`;
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${llmApiKey}`,
+      "User-Agent": process.env.LLM_USER_AGENT || "ai-docs-assistant-eval/0.1",
+      "x-opencode-session": process.env.OPENCODE_SESSION_ID || "ai-docs-assistant-eval",
     },
     body: JSON.stringify({
       model,

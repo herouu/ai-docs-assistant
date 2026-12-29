@@ -181,6 +181,8 @@ Teek 主题或其他 Slot 的完整示例见 [`examples/vitepress`](./examples/v
 | `AGENTIC_MODE` | var | `true` 开启 Agentic RAG 工具循环 |
 | `MAX_AGENT_STEPS` | var | Agent 最大步数，默认 `3` |
 | `DEBUG_LOG` | var | `true` 时在日志中输出完整回答文本（默认关闭） |
+| `LLM_USER_AGENT` | var | 调用 LLM 的 User-Agent，默认 `ai-docs-assistant/0.1`（OpenCode Go 要求客户端标识） |
+| `OPENCODE_SESSION_ID` | var | `x-opencode-session` 兜底值；正常聊天自动透传前端 `sessionId` |
 | `AI_GATEWAY_ID` | secret/var | 可选，走 Cloudflare AI Gateway |
 
 完整部署步骤与故障排查见 [`worker/README.md`](./worker/README.md)。

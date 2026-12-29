@@ -24,14 +24,15 @@ const INTENT_SYSTEM_PROMPT = `你是对话意图分类器。根据用户最近�
 export async function classifyIntent(
   env: Env,
   recentMessages: ChatMessage[],
-  currentQuery: string
+  currentQuery: string,
+  sessionId?: string
 ): Promise<IntentType> {
   try {
     const raw = await callLLMComplete(
       env,
       INTENT_SYSTEM_PROMPT,
       formatConversation(recentMessages, currentQuery),
-      { temperature: 0.1, maxTokens: 64 }
+      { temperature: 0.1, maxTokens: 64, sessionId }
     );
     return parseIntentLabel(raw);
   } catch (e) {
@@ -75,14 +76,15 @@ const REWRITE_SYSTEM_PROMPT = `你是对话改写助手。把下面的对话历�
 export async function rewriteQuery(
   env: Env,
   recentMessages: ChatMessage[],
-  currentQuery: string
+  currentQuery: string,
+  sessionId?: string
 ): Promise<string> {
   try {
     const raw = await callLLMComplete(
       env,
       REWRITE_SYSTEM_PROMPT,
       formatConversation(recentMessages, currentQuery),
-      { temperature: 0.1, maxTokens: 256 }
+      { temperature: 0.1, maxTokens: 256, sessionId }
     );
     const rewritten = raw.trim();
     if (!rewritten) {

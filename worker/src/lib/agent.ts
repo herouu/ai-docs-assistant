@@ -98,12 +98,13 @@ async function dispatchToolCall(
   name: string,
   args: Record<string, unknown>,
   env: Env,
-  excludeUrls: { urls: Set<string>; factor: number } | undefined
+  excludeUrls: { urls: Set<string>; factor: number } | undefined,
+  sessionId?: string
 ): Promise<ToolExecResult> {
   if (name === "search_docs") {
     const rawTopK = typeof args.top_k === "number" && Number.isFinite(args.top_k) ? args.top_k : 8;
     const topK = Math.min(20, Math.max(1, Math.floor(rawTopK)));
-    const matches = await retrieve(String(args.query ?? ""), env, topK, excludeUrls, "internal");
+    const matches = await retrieve(String(args.query ?? ""), env, topK, excludeUrls, "internal", sessionId);
     const sources = toSources(matches);
     const text = sources
       .map((s, i) => `[${i + 1}] ${s.title}\nURL: ${s.url}\n${s.summary ?? ""}`)
@@ -119,7 +120,7 @@ async function dispatchToolCall(
     const defaultTopK = Math.min(10, Math.max(1, parseInt(env.EXTERNAL_TOP_K || "3", 10) || 3));
     const rawTopK = typeof args.top_k === "number" && Number.isFinite(args.top_k) ? args.top_k : defaultTopK;
     const topK = Math.min(10, Math.max(1, Math.floor(rawTopK)));
-    const matches = await retrieve(String(args.query ?? ""), env, topK, undefined, "external");
+    const matches = await retrieve(String(args.query ?? ""), env, topK, undefined, "external", sessionId);
     const sources = toSources(matches);
     return {
       name,
@@ -212,7 +213,7 @@ async function runAgentLoop(
           }
 
           console.log(`[agent] step=${step}/${maxSteps}`);
-          const res = await callLLMWithTools(env, systemPrompt, messages, TOOLS);
+          const res = await callLLMWithTools(env, systemPrompt, messages, TOOLS, { sessionId });
 
           // 构造回传的 assistant 消息（保留 tool_calls + reasoning_content，DeepSeek 要求）
           const assistantMsg: AgentMessage = {
@@ -236,7 +237,7 @@ async function runAgentLoop(
               }
               const args = safeParseArgs(tc.function.arguments);
               send("tool_call", { name: tc.function.name, arguments: args });
-              const exec = await dispatchToolCall(tc.function.name, args, env, excludeUrls);
+              const exec = await dispatchToolCall(tc.function.name, args, env, excludeUrls, sessionId);
               send("tool_result", { name: tc.function.name, summary: exec.summary });
               if (exec.sources) collectedSources.push(...exec.sources);
               // 空检索计数（仅统计检索类工具）；连续 2 次空 → 停止搜索，避免打转
@@ -279,7 +280,7 @@ async function runAgentLoop(
           }
           try {
             console.log(`[agent] steps exhausted, final synthesis`);
-            const synth = await callLLMWithTools(env, systemPrompt, messages, []);
+            const synth = await callLLMWithTools(env, systemPrompt, messages, [], { sessionId });
             finalContent =
               synth.content ||
               "（已尝试多步检索，但仍未能得出完整答案，请换个问法或缩小范围。）";

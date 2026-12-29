@@ -255,7 +255,7 @@ async function handleChat(
   // 3. 意图分类（LLM 辅助；失败内部兜底为 retrieve，这里再包一层防御）
   let intent: IntentType;
   try {
-    intent = await classifyIntent(env, history.slice(-5), body.message);
+    intent = await classifyIntent(env, history.slice(-5), body.message, sessionId);
   } catch (e) {
     console.warn("[chat] classifyIntent threw, degrade to retrieve", e);  // ★
     intent = "retrieve";
@@ -383,7 +383,7 @@ async function runRetrieveBranch(
   // 1. 查询改写：最近 5 轮 + 当前问题 → 自包含问题
   let searchQuery: string;
   try {
-    searchQuery = await rewriteQuery(env, history.slice(-10), body.message);
+    searchQuery = await rewriteQuery(env, history.slice(-10), body.message, sessionId);
   } catch (e) {
     // ★ 降级：改写抛错 → 老路径拼接
     console.warn("[chat] rewriteQuery threw, fallback to concat query", e);  // ★
@@ -401,9 +401,9 @@ async function runRetrieveBranch(
   let externalMatches: RetrievalMatch[];
   try {
     // ① 内部检索：只取内部
-    internalMatches = await retrieve(searchQuery, env, internalTopK, excludeUrls, "internal");
+    internalMatches = await retrieve(searchQuery, env, internalTopK, excludeUrls, "internal", sessionId);
     // ② 外部检索：只取外部，按 score 阈值过滤
-    externalMatches = await retrieve(searchQuery, env, externalTopK, undefined, "external");
+    externalMatches = await retrieve(searchQuery, env, externalTopK, undefined, "external", sessionId);
   } catch (e) {
     console.error("retrieve failed", e);
     return jsonError(req, "retrieve failed", 500, allowedOrigin);
@@ -454,7 +454,7 @@ async function runAnswerFlow(
   ];
   let llmResult;
   try {
-    llmResult = await callLLM(systemPrompt, llmHistory, env);
+    llmResult = await callLLM(systemPrompt, llmHistory, env, { sessionId });
   } catch (e) {
     console.error("LLM failed", e);
     return jsonError(req, "LLM call failed", 502, allowedOrigin);

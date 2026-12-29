@@ -158,6 +158,8 @@ pnpm embeddings:reset
 | `AGENTIC_MODE` | `false` | `true` 开启 Agentic RAG 工具调用循环 |
 | `MAX_AGENT_STEPS` | `3` | Agent 最大循环步数 |
 | `DEBUG_LOG` | — | 设为 `true` 时日志输出完整回答（默认只记录长度，避免泄露用户内容） |
+| `LLM_USER_AGENT` | `ai-docs-assistant/0.1` | 调用 LLM 的 User-Agent（OpenCode Go 要求客户端标识，不能是通用 SDK UA） |
+| `OPENCODE_SESSION_ID` | `ai-docs-assistant` | 无会话 ID 时的 `x-opencode-session` 兜底值；正常聊天会用 `sessionId` |
 
 ### Worker secrets
 
@@ -274,6 +276,7 @@ simple = { limit = 30, period = 60 }
 | Worker 报 LLM 404 | endpoint 或模型名错 | 确认 `OPENAI_BASE_URL` 不带 `/v1`，模型名在套餐内 |
 | `expected X dimensions, got Y` | index 维度与 embedding 不匹配 | 删除重建 index（1024 维）后 `pnpm embeddings:reset` |
 | 流式不流 / 首 token 很慢 | 上游模型延迟 / 思考模式 | 确认 `DISABLE_THINKING=true` 或换非推理模型；查看 `wrangler tail` |
+| LLM 400 `MissingSessionID` | OpenCode Go 要求 `x-opencode-session` + 自定义 User-Agent | 已由 `buildLLMHeaders()` 自动附带；确认 Worker 是最新版本（重新 `pnpm deploy`） |
 | 提问报 CORS | Origin 不在白名单 | 把前端域名加入 `ALLOWED_ORIGIN`（逗号分隔） |
 | 检索无结果 | 索引未入库 / `MIN_SCORE` 过高 | 查 `.cache/embed-summary.json`，调低 `MIN_SCORE` 或重建索引 |
 | 预算耗尽 | 超过每日 500 次 | 修改 `DAILY_BUDGET_LIMIT` 或等 UTC 跨日 |

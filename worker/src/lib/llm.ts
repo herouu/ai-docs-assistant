@@ -30,6 +30,23 @@ export interface LLMCallOptions {
   temperature?: number;
   /** 最大输出 token（默认 2000） */
   maxTokens?: number;
+  /** 会话 ID：作为 x-opencode-session 透传，OpenCode Go 要求用于路由与 prompt 缓存 */
+  sessionId?: string;
+}
+
+/**
+ * 构造 LLM 请求头。
+ * OpenCode Go 要求客户端提供自定义 User-Agent 与稳定的 x-opencode-session；
+ * 其他 OpenAI 兼容端点会忽略这两个额外请求头。
+ */
+function buildLLMHeaders(env: Env, sessionId?: string): Record<string, string> {
+  const sid = (sessionId || env.OPENCODE_SESSION_ID || "ai-docs-assistant").slice(0, 128);
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${env.OPENAI_API_KEY ?? ""}`,
+    "User-Agent": env.LLM_USER_AGENT || "ai-docs-assistant/0.1",
+    "x-opencode-session": sid,
+  };
 }
 
 /**
@@ -89,7 +106,7 @@ async function callDeepSeek(
   const apiKey = env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("OPENAI_API_KEY not configured");
 
-  const { stream = true, temperature = 0.6, maxTokens = 2000 } = opts;
+  const { stream = true, temperature = 0.6, maxTokens = 2000, sessionId } = opts;
   const baseUrl = env.OPENAI_BASE_URL || "https://api.deepseek.com";
   const gatewayId = env.AI_GATEWAY_ID;
 
@@ -129,10 +146,7 @@ async function callDeepSeek(
   try {
     resp = await fetch(url, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers: buildLLMHeaders(env, sessionId),
       body: requestBody,
       signal: abort.signal,
     });
@@ -379,10 +393,7 @@ export async function callLLMWithTools(
   try {
     const resp = await fetch(url, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers: buildLLMHeaders(env, opts.sessionId),
       body: JSON.stringify(body),
       signal: abort.signal,
     });

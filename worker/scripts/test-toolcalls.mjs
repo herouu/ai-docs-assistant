@@ -42,6 +42,13 @@ if (!apiKey) { console.error("✗ 缺少 OPENAI_API_KEY"); process.exit(1); }
 console.log(`URL:   ${url}`);
 console.log(`Model: ${model}\n`);
 
+const REQUEST_HEADERS = {
+  Authorization: `Bearer ${apiKey}`,
+  "Content-Type": "application/json",
+  "User-Agent": process.env.LLM_USER_AGENT || "ai-docs-assistant-test/0.1",
+  "x-opencode-session": process.env.OPENCODE_SESSION_ID || "ai-docs-assistant-test",
+};
+
 const TOOLS = [{
   type: "function",
   function: {
@@ -68,7 +75,7 @@ async function runNonStream(forceTool, thinking) {
   if (thinking === false) body.thinking = { type: "disabled" };
   const resp = await fetch(url, {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    headers: REQUEST_HEADERS,
     body: JSON.stringify(body),
   });
   const data = await resp.json().catch(() => null);
@@ -92,7 +99,7 @@ async function runStream(forceTool, thinking) {
   if (thinking === false) body.thinking = { type: "disabled" };
   const resp = await fetch(url, {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    headers: REQUEST_HEADERS,
     body: JSON.stringify(body),
   });
   if (!resp.ok) {

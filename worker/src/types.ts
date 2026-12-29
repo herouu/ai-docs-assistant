@@ -87,6 +87,10 @@ export interface Env {
   LLM_TIMEOUT_MS?: string;
   /** 设为 "true" 时在日志中打印完整回答文本（默认不打印，避免泄露用户内容） */
   DEBUG_LOG?: string;
+  /** 调用 LLM 时使用的 User-Agent（OpenCode Go 要求非通用 SDK UA） */
+  LLM_USER_AGENT?: string;
+  /** 未传会话 ID 时 x-opencode-session 的兜底值 */
+  OPENCODE_SESSION_ID?: string;
   /** Agentic：传 "true" 时启用 agent loop（工具调用多步推理）；默认 off 走原 RAG 分支 */
   AGENTIC_MODE?: string;
   /** Agentic：agent loop 最大工具循环步数，默认 3 */

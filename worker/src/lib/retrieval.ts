@@ -98,7 +98,8 @@ function rrfFusion(
 async function rerankWithLLM(
   query: string,
   candidates: RetrievalMatch[],
-  env: Env
+  env: Env,
+  sessionId?: string
 ): Promise<RetrievalMatch[]> {
   if (candidates.length === 0) return [];
   if (candidates.length === 1) return candidates;
@@ -121,7 +122,7 @@ ${items}
       env,
       "你是一个严格的信息检索助手。",
       prompt,
-      { temperature: 0, maxTokens: 200 }
+      { temperature: 0, maxTokens: 200, sessionId }
     );
     const parsed = JSON.parse(result.replace(/```json|```/g, "").trim());
     if (Array.isArray(parsed)) {
@@ -157,7 +158,8 @@ export async function retrieve(
   env: Env,
   topK?: number,
   excludeUrls?: ExcludeUrlsOption,
-  sourceType?: "internal" | "external"
+  sourceType?: "internal" | "external",
+  sessionId?: string
 ): Promise<RetrievalMatch[]> {
   const requestedK = topK ?? parseInt(env.TOP_K || "8", 10);
   const k = Math.min(50, Math.max(1, Number.isFinite(requestedK) ? Math.floor(requestedK) : 8));
@@ -225,7 +227,7 @@ export async function retrieve(
 
   // ⑦ Rerank（取融合后 topK 做 LLM 二次排序）
   const toRerank = fused.slice(0, k);
-  const reranked = await rerankWithLLM(query, toRerank, env);
+  const reranked = await rerankWithLLM(query, toRerank, env, sessionId);
 
   // ⑧ 合并 rerank 结果（保留未 rerank 的候选）
   const rerankedIds = new Set(reranked.map((m) => m.id));
