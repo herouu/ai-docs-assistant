@@ -48,7 +48,8 @@ function externalLinkGlobs(): string[] {
 /** 把文件路径转成站内 URL（保留数字前缀如 "01.文档/"、去 .md、加 leading slash） */
 export function fileToUrl(filePath: string): string {
   const rel = relative(DOCS_ROOT, filePath).split(sep).join(posix.sep);
-  return "/" + rel.replace(/\.md$/, "").replace(/\/index$/, "/");
+  const url = "/" + rel.replace(/\.md$/, "");
+  return url.replace(/\/index$/, "/");
 }
 
 /** 提取 markdown 正文（去 frontmatter） */
