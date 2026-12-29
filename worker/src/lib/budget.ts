@@ -51,6 +51,29 @@ function tomorrowUtcEpoch(date = new Date()): number {
  *   - remaining: 剩余可用次数（fail-open 时 Infinity）
  *   - limit: 每日上限
  */
+/** 只检查预算是否充足，不写入计数（用于进入检索/embedding 前的快速拦截） */
+export async function checkBudget(
+  env: Env,
+  cost = 1
+): Promise<{ ok: boolean; remaining: number; limit: number }> {
+  const limit = getDailyBudgetLimit(env);
+  if (!env.DAILY_BUDGET) {
+    return { ok: true, remaining: Infinity, limit };
+  }
+  try {
+    const raw = await env.DAILY_BUDGET.get(todayKey());
+    const count = raw ? parseInt(raw, 10) || 0 : 0;
+    return {
+      ok: count + cost <= limit,
+      remaining: Math.max(0, limit - count),
+      limit,
+    };
+  } catch (e) {
+    console.error("checkBudget failed, fail-open", e);
+    return { ok: true, remaining: Infinity, limit };
+  }
+}
+
 export async function consumeBudget(
   env: Env,
   cost: number

@@ -147,7 +147,7 @@ pnpm embeddings:reset
 | `SITE_URL` | — | 站点 URL（prompt） |
 | `SITE_INTRO` | 通用技术文档站简介 | 注入 system prompt 的站点简介 |
 | `CHITCHAT_REPLY` | 内置文案 | 可选，覆盖寒暄快路径回复 |
-| `ALLOWED_ORIGIN` | — | 生产域名；多个用逗号分隔；`*` 显式放行全部；未配置时默认拒绝非本地 Origin；localhost / 127.0.0.1 / 192.168.x.x 由代码内置放行 |
+| `ALLOWED_ORIGIN` | — | 生产域名；多个用逗号分隔；`*` 显式放行全部；未配置时默认拒绝；仅当 Worker 自身运行在本地地址（wrangler dev）时才额外放行 localhost / 局域网 Origin，生产环境不再放行开发 Origin |
 | `TOP_K` | `8` | 站内检索返回数量（最大 20） |
 | `EXTERNAL_TOP_K` | `3` | 外部推荐链接检索数量（最大 10） |
 | `MIN_SCORE` | `0.55` | 向量分数阈值（代码未配置时同样兜底 `0.55`） |

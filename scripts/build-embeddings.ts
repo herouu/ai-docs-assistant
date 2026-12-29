@@ -21,7 +21,7 @@ import { writeFileSync, mkdirSync, existsSync } from "fs";
 import { dirname } from "path";
 
 import { collectExternalLinks, collectInternalDocs } from "./lib/markdown.js";
-import { fetchWithRetry, parseLastModified } from "./lib/fetch.js";
+import { fetchWithRetry, parseLastModified, readResponseText } from "./lib/fetch.js";
 import { extractMainContent } from "./lib/extract.js";
 import { chunkText, computeTermFreq } from "./lib/chunk.js";
 import { getExternalCache, putExternalCache } from "./lib/cache.js";
@@ -163,7 +163,7 @@ async function processExternalLinks(): Promise<void> {
           doc = cached;
           summary.external.cached += 1;
         } else if (resp.ok) {
-          const html = await resp.text();
+          const html = await readResponseText(resp);
           const { title, markdown } = await extractMainContent(html, link.url);
           doc = {
             url: link.url,

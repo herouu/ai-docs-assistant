@@ -12,6 +12,41 @@ const RATE_LIMIT_WINDOW = 60_000; // 1 分钟窗口
 const DEV_ORIGIN_REGEX =
   /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$|^http:\/\/192\.168\.\d+\.\d+(:\d+)?$/;
 
+function isLocalRequestUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      /^10\.\d+\.\d+\.\d+$/.test(host) ||
+      /^192\.168\.\d+\.\d+$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 计算当前请求允许的 Origin 列表。
+ * 仅当 Worker 自身运行在本地地址（wrangler dev）时，才额外放行 localhost / 局域网 Origin；
+ * 生产环境（workers.dev 或自定义域名）不会放行开发 Origin。
+ */
+export function resolveAllowedOrigin(req: Request, allowed: string): string {
+  const origin = req.headers.get("origin") || "";
+  if (!isLocalRequestUrl(req.url) || !DEV_ORIGIN_REGEX.test(origin)) {
+    return allowed;
+  }
+  const list = (allowed || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (list.includes("*") || list.includes(origin)) return allowed;
+  return allowed ? `${allowed},${origin}` : origin;
+}
+
 /**
  * 判断请求 origin 是否被允许
  */
@@ -21,7 +56,6 @@ export function isAllowedOrigin(origin: string, allowed: string): boolean {
     .map((s) => s.trim())
     .filter(Boolean);
   if (allowedList.includes("*") || allowedList.includes(origin)) return true;
-  if (DEV_ORIGIN_REGEX.test(origin)) return true;
   return false;
 }
 

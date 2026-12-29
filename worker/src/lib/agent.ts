@@ -142,7 +142,15 @@ async function dispatchToolCall(
     };
   }
   if (name === "read_article") {
-    const text = await readArticleByUrl(String(args.url ?? ""), env);
+    const url = String(args.url ?? "").trim();
+    if (!url.startsWith("/") || url.length > 512) {
+      return {
+        name,
+        summary: "无效文章 URL",
+        llmContent: "仅支持读取站内文章 URL（以 / 开头，长度不超过 512）。",
+      };
+    }
+    const text = await readArticleByUrl(url, env);
     return {
       name,
       summary: text ? `已读取 ${text.length} 字` : "未找到该文章",
@@ -211,6 +219,9 @@ async function runAgentLoop(
       let finalContent = "";
       let consecutiveEmptySearches = 0; // 连续空检索计数（仅检索类工具）
       let forceFinal = false; // 连续空检索达阈值 → 停止搜索，进入最终综合
+      const MAX_TOOL_CALLS_PER_STEP = 5;
+      const MAX_TOTAL_TOOL_CALLS = 15;
+      let totalToolCalls = 0;
 
       try {
         for (let step = 1; step <= maxSteps; step++) {
@@ -238,16 +249,25 @@ async function runAgentLoop(
 
           if (res.toolCalls?.length) {
             messages.push(assistantMsg);
+            let stepToolCalls = 0;
             for (const tc of res.toolCalls) {
-              if (forceFinal) {
+              if (
+                forceFinal ||
+                stepToolCalls >= MAX_TOOL_CALLS_PER_STEP ||
+                totalToolCalls >= MAX_TOTAL_TOOL_CALLS
+              ) {
                 // 同一轮后续 tool_calls 也必须回传 tool 消息，保证消息序列合法
                 messages.push({
                   role: "tool",
                   tool_call_id: tc.id,
-                  content: "因连续空检索已停止继续调用工具。",
+                  content: forceFinal
+                    ? "因连续空检索已停止继续调用工具。"
+                    : "工具调用次数已达上限，已停止继续调用工具。",
                 });
                 continue;
               }
+              stepToolCalls++;
+              totalToolCalls++;
               const args = safeParseArgs(tc.function.arguments);
               send("tool_call", { name: tc.function.name, arguments: args });
               const exec = await dispatchToolCall(tc.function.name, args, env, excludeUrls, sessionId);
@@ -326,7 +346,7 @@ async function runAgentLoop(
       } catch (e) {
         console.error("[agent] loop error", e);
         try {
-          send("error", String((e as Error)?.message || e));
+          send("error", "回答生成失败，请稍后重试");
         } catch {
           /* stream may already be closed */
         }

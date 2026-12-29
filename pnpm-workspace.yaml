@@ -1,2 +1,7 @@
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@isaacs/nonrecursive-glob-match@1.1.14'
+  - glob@15.0.20
+  - minimatch@11.0.31
+  - path-scurry@4.1.8

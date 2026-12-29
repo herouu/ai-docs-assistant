@@ -60,7 +60,7 @@ if (!apiKey) {
 
 console.log(`URL:   ${url}`);
 console.log(`Model: ${model}`);
-console.log(`Key:   ${apiKey.slice(0, 8)}…`);
+console.log("Key:   configured");
 console.log("");
 
 async function runTest(label, body) {

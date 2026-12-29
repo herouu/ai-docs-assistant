@@ -201,6 +201,18 @@ const shouldHideOnHome = computed(() => props.hideOnHome && isHome.value);
 
 const canSend = computed(() => input.value.trim().length > 0 && !loading.value);
 const md = new MarkdownIt({ html: false, breaks: true, linkify: true });
+// 安全加固：禁用 Markdown 图片，避免回答中外部图片触发追踪/泄露访客 IP
+md.disable("image");
+// 外链统一新窗口打开并加 noopener
+const defaultLinkOpen = md.renderer.rules.link_open;
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  const token = tokens[idx];
+  token.attrSet("target", "_blank");
+  token.attrSet("rel", "noopener noreferrer");
+  return defaultLinkOpen
+    ? defaultLinkOpen(tokens, idx, options, env, self)
+    : self.renderToken(tokens, idx, options);
+};
 
 // ── 生命周期 ──────────────────────────────────────
 onMounted(() => {

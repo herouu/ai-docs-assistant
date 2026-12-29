@@ -21,7 +21,7 @@ import type {
 import { callLLM, buildSystemPrompt, embedQuery, LLMChunk } from "./lib/llm";
 import { retrieve, toSources } from "./lib/retrieval";
 import { runAgentBranch } from "./lib/agent";
-import { consumeBudget } from "./lib/budget";
+import { checkBudget, consumeBudget } from "./lib/budget";
 import { classifyIntent, rewriteQuery } from "./lib/rewrite";
 import { getSiteConfig, buildChitchatReply } from "./lib/site";
 import {
@@ -36,6 +36,7 @@ import {
   rateLimit,
   clientIp,
   isAllowedOrigin,
+  resolveAllowedOrigin,
 } from "./lib/cors";
 
 const MAX_MSG_LEN = 2000;
@@ -146,7 +147,7 @@ function budgetErrorResponse(
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // 未配置 ALLOWED_ORIGIN 时默认拒绝非本地 Origin（fail closed），需要开放全部时显式设为 "*"
-    const allowed = env.ALLOWED_ORIGIN?.trim() || "";
+    const allowed = resolveAllowedOrigin(req, env.ALLOWED_ORIGIN?.trim() || "");
     const url = new URL(req.url);
 
     // CORS 预检（preflight 内部会校验 origin）
@@ -225,8 +226,19 @@ async function handleChat(
     return jsonError(req, `message too long (max ${MAX_MSG_LEN})`, 400, allowedOrigin);
   }
 
-  // 会话 ID（可选字段，前端兼容）；trim + 限长 64 + ASCII 控制字符过滤
+  // 会话 ID（可选字段，前端兼容）；trim + 限长 64 + ASCII 白名单过滤
   const sessionId = sanitizeSessionId(body.sessionId);
+
+  // 进入检索/embedding 前先检查每日预算，避免预算耗尽后仍消耗 Workers AI 配额
+  const preBudget = await checkBudget(env, 1);
+  if (!preBudget.ok) {
+    return budgetErrorResponse(
+      req,
+      `今日 AI 调用次数已达上限（${preBudget.limit} 次/天），请明天再试。`,
+      allowedOrigin,
+      body.stream !== false
+    );
+  }
 
   console.log(`[chat] start msg=${body.message.length}B session=${sessionId} history=${Array.isArray(body.history) ? body.history.length : 0} stream=${body.stream !== false}`);
 
@@ -312,12 +324,12 @@ function parseIntEnv(
 }
 
 /**
- * 会话 ID 清洗 —— trim、限长 64、剔除 ASCII 控制字符。
+ * 会话 ID 清洗 —— trim、限制为安全的 ASCII 字符白名单、限长 64。
  * 非法 / 缺省时生成一次性匿名会话，避免所有匿名用户共享同一份 KV 历史。
  */
 function sanitizeSessionId(raw: unknown): string {
   const s = typeof raw === "string" ? raw.trim() : "";
-  const cleaned = s.replace(/[\x00-\x1f\x7f]/g, "");
+  const cleaned = s.replace(/[^A-Za-z0-9_.:-]/g, "");
   if (cleaned) return cleaned.slice(0, 64);
   return `anon-${crypto.randomUUID()}`;
 }
@@ -685,7 +697,9 @@ function streamResponse(
       } catch (e) {
         console.error(`[chat] streamResponse ERROR hasDelta=${hasDelta} fullLen=${full.length}`, e);
         if (!timedOut) {
-          send(`event: error\ndata: ${JSON.stringify(String(e))}\n\n`);
+          send(
+            `event: error\ndata: ${JSON.stringify("回答生成中断，请稍后重试")}\n\n`
+          );
         }
       } finally {
         if (watchdog) clearTimeout(watchdog);

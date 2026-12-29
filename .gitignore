@@ -13,7 +13,9 @@ worker/dist-test*/
 .env.*
 !.env.example
 worker/.dev.vars
+worker/.dev.vars.*
 worker/wrangler.toml.local
+worker/wrangler.toml.*.local
 
 # OS / editor
 .DS_Store

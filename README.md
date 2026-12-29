@@ -170,7 +170,7 @@ Teek 主题或其他 Slot 的完整示例见 [`examples/vitepress`](./examples/v
 | `WORKERS_AI_EMBEDDING` | var | 默认 `@cf/baai/bge-m3` |
 | `SITE_NAME` / `SITE_URL` / `SITE_INTRO` | var | 站点信息，用于 prompt / 寒暄回复 |
 | `CHITCHAT_REPLY` | var | 可选，自定义寒暄快路径回复 |
-| `ALLOWED_ORIGIN` | var | 允许的前端 Origin，多个用逗号分隔；`*` 显式放行全部；未配置时默认拒绝非本地 Origin；localhost / 127.0.0.1 / 192.168.x.x 始终放行 |
+| `ALLOWED_ORIGIN` | var | 允许的前端 Origin，多个用逗号分隔；`*` 显式放行全部；未配置时默认拒绝；仅本地 `wrangler dev` 运行时额外放行 localhost / 局域网 Origin |
 | `TOP_K` | var | 站内检索返回条数，默认 `8`（最大 20） |
 | `EXTERNAL_TOP_K` | var | 外部推荐链接检索条数，默认 `3`（最大 10） |
 | `MIN_SCORE` | var | 向量分数阈值，默认 `0.55` |
@@ -250,8 +250,11 @@ pnpm install --frozen-lockfile && pnpm build:full
 ## 安全与成本
 
 - API key 只放 Worker Secrets，浏览器拿不到。
-- 默认带 Origin 白名单（支持多个 Origin，localhost 开发地址自动放行）、内存/IP 限流（30 req/min）、每日预算（KV，500 次/天，可改 `budget.ts`）。
-- 用户输入限长 2000 字符。
+- Origin 白名单默认 fail-closed（支持多个 Origin）；仅 `wrangler dev` 本地运行时额外放行 localhost/局域网 Origin。
+- 内置内存/IP 限流（30 req/min）与每日预算（KV，默认 500 次/天，可用 `DAILY_BUDGET_LIMIT` 覆盖）；公网部署建议再配置 Cloudflare Rate Limiting binding 或 WAF。
+- 用户输入限长 2000 字符；历史消息与 `sources` 结构校验；SSE/HTTP 错误不向客户端泄露堆栈。
+- 索引抓取器限制 http/https、拦截内网/保留 IP 与私有 DNS 解析结果、重定向逐跳校验、5MB 响应上限与 15s 超时（`FETCH_TIMEOUT_MS`）。
+- 前端 Markdown 渲染禁用原始 HTML 与图片，外链加 `target="_blank" rel="noopener noreferrer"`。
 - Cloudflare Workers / Vectorize / Workers AI 有免费额度；LLM 调用按 token 计费，请按需调整模型与预算。
 
 ## 已知取舍
