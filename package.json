@@ -22,7 +22,7 @@
   "devDependencies": {
     "@mozilla/readability": "^0.6.0",
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@types/turndown": "^5.0.5",
     "glob": "^15.0.20",
     "jsdom": "^29.1.1",
