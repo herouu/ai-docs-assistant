@@ -336,9 +336,9 @@ async function send(text: string) {
 
   loading.value = true;
 
-  // 准备 assistant 占位
-  const assistantMsg: AiChatMessage = { role: "assistant", content: "" };
-  messages.value.push(assistantMsg);
+  // 准备 assistant 占位（从响应式数组中取回代理，SSE 增量更新才能触发渲染）
+  messages.value.push({ role: "assistant", content: "" });
+  const assistantMsg = messages.value[messages.value.length - 1];
 
   const ac = new AbortController();
   let timer = setTimeout(() => ac.abort(), props.timeoutMs);
@@ -353,7 +353,7 @@ async function send(text: string) {
       .filter((m) => m.role === "user" || m.role === "assistant")
       .slice(-props.maxHistory);
 
-    const resp = await fetch(`${props.endpoint}/api/chat`, {
+    const resp = await fetch(`${props.endpoint.replace(/\/+$/, "")}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

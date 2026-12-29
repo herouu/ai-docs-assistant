@@ -16,8 +16,7 @@ const DEV_ORIGIN_REGEX =
  * 判断请求 origin 是否被允许
  */
 export function isAllowedOrigin(origin: string, allowed: string): boolean {
-  if (!allowed || allowed === "*") return true;
-  const allowedList = allowed
+  const allowedList = (allowed || "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);

@@ -102,7 +102,8 @@ Worker 端通过 `wrangler.toml [vars]` 与 Secrets 配置（见 `worker/README.
 - **Agentic 模式**：思考模式下 `tool_choice` 强制不稳定，代码让模型自然决策工具调用；回传 assistant 消息保留 `reasoning_content`（DeepSeek 要求）。
 - **流式输出**：`worker/src/lib/llm.ts` 的 SSE 解析采用 eager pull（单次 pull 内消费完上游流），适配 Workers runtime 的调度行为；watchdog 超时与正常结束共用只关一次流的守卫。
 - **`toSources` 排序**：保留传入 matches 的顺序（rerank / RRF 相关度顺序），不再按向量分重排，前端来源顺序与注入 prompt 一致。
-- **预算检查**：正常回答与 Agent 最终综合均在调用 LLM 前检查并消耗预算，超限直接返回错误，不会产生额外费用；`DAILY_BUDGET_LIMIT` 可配置。
+- **预算检查**：所有 LLM 调用（主回答、意图分类、查询改写、rerank、Agent 每步与最终综合）均在调用前检查并消耗预算；辅助调用超限自动降级，主回答超限直接返回错误；`DAILY_BUDGET_LIMIT` 可配置。
+- **调用优化**：首轮无历史时跳过多余的查询改写；同一次提问的内外检索复用一份 query embedding；外部推荐检索跳过 LLM rerank。
 - **匿名会话**：未提供 `sessionId` 时生成一次性 `anon-<uuid>` 会话，避免多个匿名用户共享同一份 KV 历史。
 
 ## 变更后的验证

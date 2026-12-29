@@ -170,7 +170,7 @@ Teek 主题或其他 Slot 的完整示例见 [`examples/vitepress`](./examples/v
 | `WORKERS_AI_EMBEDDING` | var | 默认 `@cf/baai/bge-m3` |
 | `SITE_NAME` / `SITE_URL` / `SITE_INTRO` | var | 站点信息，用于 prompt / 寒暄回复 |
 | `CHITCHAT_REPLY` | var | 可选，自定义寒暄快路径回复 |
-| `ALLOWED_ORIGIN` | var | 允许的前端 Origin，多个用逗号分隔；`*` 放行全部；localhost / 127.0.0.1 / 192.168.x.x 始终放行 |
+| `ALLOWED_ORIGIN` | var | 允许的前端 Origin，多个用逗号分隔；`*` 显式放行全部；未配置时默认拒绝非本地 Origin；localhost / 127.0.0.1 / 192.168.x.x 始终放行 |
 | `TOP_K` | var | 站内检索返回条数，默认 `8`（最大 20） |
 | `EXTERNAL_TOP_K` | var | 外部推荐链接检索条数，默认 `3`（最大 10） |
 | `MIN_SCORE` | var | 向量分数阈值，默认 `0.55` |

@@ -119,12 +119,11 @@ export function normalizeUrl(url: string): string {
     ];
     dropParams.forEach((p) => u.searchParams.delete(p));
     u.hash = "";
-    let s = u.toString();
-    // 去尾部斜杠（保留根路径的 /）
-    if (u.pathname.endsWith("/") && u.pathname !== "/") {
-      s = s.replace(/\/$/, "");
+    // 去尾部斜杠（保留根路径的 /，且不影响 query string）
+    if (u.pathname.length > 1) {
+      u.pathname = u.pathname.replace(/\/+$/, "") || "/";
     }
-    return s;
+    return u.toString();
   } catch {
     return url;
   }

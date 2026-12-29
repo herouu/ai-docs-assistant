@@ -104,7 +104,12 @@ async function dispatchToolCall(
   if (name === "search_docs") {
     const rawTopK = typeof args.top_k === "number" && Number.isFinite(args.top_k) ? args.top_k : 8;
     const topK = Math.min(20, Math.max(1, Math.floor(rawTopK)));
-    const matches = await retrieve(String(args.query ?? ""), env, topK, excludeUrls, "internal", sessionId);
+    const matches = await retrieve(String(args.query ?? ""), env, {
+      topK,
+      excludeUrls,
+      sourceType: "internal",
+      sessionId,
+    });
     const sources = toSources(matches);
     const text = sources
       .map((s, i) => `[${i + 1}] ${s.title}\nURL: ${s.url}\n${s.summary ?? ""}`)
@@ -120,7 +125,12 @@ async function dispatchToolCall(
     const defaultTopK = Math.min(10, Math.max(1, parseInt(env.EXTERNAL_TOP_K || "3", 10) || 3));
     const rawTopK = typeof args.top_k === "number" && Number.isFinite(args.top_k) ? args.top_k : defaultTopK;
     const topK = Math.min(10, Math.max(1, Math.floor(rawTopK)));
-    const matches = await retrieve(String(args.query ?? ""), env, topK, undefined, "external", sessionId);
+    const matches = await retrieve(String(args.query ?? ""), env, {
+      topK,
+      sourceType: "external",
+      sessionId,
+      skipRerank: true,
+    });
     const sources = toSources(matches);
     return {
       name,
@@ -183,7 +193,10 @@ async function runAgentLoop(
   allowedOrigin: string,
   systemPrompt: string
 ): Promise<Response> {
-  const maxSteps = Math.max(1, parseInt(env.MAX_AGENT_STEPS || "3", 10));
+  const parsedMaxSteps = Number.parseInt(env.MAX_AGENT_STEPS || "3", 10);
+  const maxSteps = Number.isFinite(parsedMaxSteps)
+    ? Math.min(10, Math.max(1, parsedMaxSteps))
+    : 3;
   const encoder = new TextEncoder();
   const collectedSources: SourceItem[] = [];
 

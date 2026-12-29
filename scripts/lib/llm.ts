@@ -62,11 +62,19 @@ function contentHash(text: string): string {
   return createHash("sha1").update(text).digest("hex").slice(0, 16);
 }
 
+/** 兼容传入带或不带 `/v1` 的 base URL */
+function chatCompletionsUrl(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  return base.endsWith("/v1")
+    ? `${base}/chat/completions`
+    : `${base}/v1/chat/completions`;
+}
+
 /** 调用 OpenAI 兼容端点（非流式），返回生成的文本 */
 async function complete(prompt: string, maxTokens = 300): Promise<string> {
   if (!API_KEY) throw new Error("OPENAI_API_KEY not configured (build env)");
 
-  const url = `${BASE_URL.replace(/\/$/, "")}/v1/chat/completions`;
+  const url = chatCompletionsUrl(BASE_URL);
   const timeoutMs = Number.parseInt(process.env.LLM_TIMEOUT_MS || "60000", 10) || 60_000;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeoutMs);

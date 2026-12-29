@@ -3,6 +3,7 @@
  */
 import type { ChatMessage, Env } from "../types";
 import { formatSiteAnchor, type SiteConfig } from "./site";
+import { consumeBudget } from "./budget";
 
 export interface LLMChunk {
   delta: string;
@@ -20,6 +21,14 @@ function getLLMTimeoutMs(env: Env): number {
   const n = Number.parseInt(env.LLM_TIMEOUT_MS || "60000", 10);
   if (!Number.isFinite(n) || n <= 0) return 60_000;
   return Math.min(300_000, Math.max(5_000, n));
+}
+
+/** 兼容传入带或不带 `/v1` 的 base URL */
+function chatCompletionsUrl(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  return base.endsWith("/v1")
+    ? `${base}/chat/completions`
+    : `${base}/v1/chat/completions`;
 }
 
 /** callLLM / callLLMComplete 的可选覆盖项（全部可选，缺省沿用现有默认值） */
@@ -113,7 +122,7 @@ async function callDeepSeek(
   // 如果配置了 AI Gateway，CF 会拦截并加日志/缓存
   const url = gatewayId
     ? `https://gateway.ai.cloudflare.com/v1/${env.AI_GATEWAY_ID}/openai/v1/chat/completions`
-    : `${baseUrl.replace(/\/$/, "")}/v1/chat/completions`;
+    : chatCompletionsUrl(baseUrl);
 
   const messages = [
     { role: "system" as const, content: systemPrompt },
@@ -315,6 +324,11 @@ export async function callLLMComplete(
   userMsg: string,
   opts: LLMCallOptions = {}
 ): Promise<string> {
+  // 辅助调用（意图分类 / 查询改写 / rerank）同样计入每日 LLM 预算
+  const budget = await consumeBudget(env, 1);
+  if (!budget.ok) {
+    throw new Error(`daily AI budget exceeded (${budget.limit}/day)`);
+  }
   const result = await callLLM(
     systemMsg,
     [{ role: "user" as const, content: userMsg }],
@@ -366,7 +380,7 @@ export async function callLLMWithTools(
 
   const url = gatewayId
     ? `https://gateway.ai.cloudflare.com/v1/${env.AI_GATEWAY_ID}/openai/v1/chat/completions`
-    : `${baseUrl.replace(/\/$/, "")}/v1/chat/completions`;
+    : chatCompletionsUrl(baseUrl);
 
   // ★ 直接发送完整 messages（含 tool_calls / reasoning_content / tool_call_id），不剥离字段
   const allMessages = [

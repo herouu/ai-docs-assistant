@@ -69,7 +69,8 @@ const { Layout } = DefaultTheme;
 ## 行为说明
 
 - SSE 事件：`sources`、`recommendedLinks`、`delta`、`tool_call`、`tool_result`、`error`、`end`。
-- 回答气泡会展示站内来源（`sources`，带站内/参考外站标签与摘要）与外部推荐链接（`recommendedLinks`）；Agent 模式会显示工具调用进度。
+- 回答气泡会展示站内来源（`sources`，带站内/参考外站标签与摘要）与外部推荐链接（`recommendedLinks`）；Agent 模式会显示工具调用进度。SSE 增量通过响应式数组代理更新，流式输出实时渲染。
+- `endpoint` 末尾带不带 `/` 都可以（组件会自动规范化）。
 - 历史记录自动存 `localStorage`（`storageKey`），读取时会校验数据形状；会话 ID 存 `sessionStorage`（`${storageKey}:session`），发送请求时带 `sessionId`，点击"清空对话"会重置会话 ID。
 - 请求超时同时覆盖等待响应头与流式输出空闲：每收到一个 SSE chunk 重置计时器。
 - 消息内容用 `markdown-it`（`html: false, breaks: true, linkify: true`）渲染。

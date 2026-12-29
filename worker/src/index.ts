@@ -18,7 +18,7 @@ import type {
   SourceItem,
   IntentType,
 } from "./types";
-import { callLLM, buildSystemPrompt, LLMChunk } from "./lib/llm";
+import { callLLM, buildSystemPrompt, embedQuery, LLMChunk } from "./lib/llm";
 import { retrieve, toSources } from "./lib/retrieval";
 import { runAgentBranch } from "./lib/agent";
 import { consumeBudget } from "./lib/budget";
@@ -145,7 +145,8 @@ function budgetErrorResponse(
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const allowed = env.ALLOWED_ORIGIN || "*";
+    // 未配置 ALLOWED_ORIGIN 时默认拒绝非本地 Origin（fail closed），需要开放全部时显式设为 "*"
+    const allowed = env.ALLOWED_ORIGIN?.trim() || "";
     const url = new URL(req.url);
 
     // CORS 预检（preflight 内部会校验 origin）
@@ -321,11 +322,31 @@ function sanitizeSessionId(raw: unknown): string {
   return `anon-${crypto.randomUUID()}`;
 }
 
+/** 校验并裁剪历史消息里的来源结构，避免前端回传恶意/畸形数据 */
+function sanitizeSources(raw: unknown, max = 10): SourceItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SourceItem[] = [];
+  for (const item of raw.slice(0, max)) {
+    if (!item || typeof item !== "object") continue;
+    const s = item as Partial<SourceItem>;
+    if (typeof s.url !== "string" || !s.url.trim()) continue;
+    out.push({
+      title: typeof s.title === "string" && s.title.trim() ? s.title : s.url,
+      url: s.url,
+      type: s.type === "external" ? "external" : "internal",
+      summary: typeof s.summary === "string" ? s.summary : undefined,
+      score:
+        typeof s.score === "number" && Number.isFinite(s.score) ? s.score : 0,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /**
  * 把前端回传 / KV 加载的历史归一化成 StoredMessage[]：
  * - 只保留 user/assistant，忽略 system
  * - 按 maxHistory 轮裁剪（user/assistant 配对）
- * - content 限长；sources 原样保留（供 followup 复用）
+ * - content 限长；sources 只保留合法字段（供 followup 复用）
  */
 function normalizeHistory(
   history: ChatMessage[] | StoredMessage[] | undefined,
@@ -342,7 +363,7 @@ function normalizeHistory(
     .map((m) => ({
       role: m.role,
       content: String(m.content).slice(0, MAX_MSG_LEN),
-      sources: Array.isArray(m.sources) ? m.sources : undefined,
+      sources: sanitizeSources(m.sources),
     }));
 }
 
@@ -388,18 +409,20 @@ async function runRetrieveBranch(
   allowedOrigin: string
 ): Promise<Response> {
   // 1. 查询改写：最近 5 轮 + 当前问题 → 自包含问题
-  let searchQuery: string;
-  try {
-    searchQuery = await rewriteQuery(env, history.slice(-10), body.message, sessionId);
-  } catch (e) {
-    // ★ 降级：改写抛错 → 老路径拼接
-    console.warn("[chat] rewriteQuery threw, fallback to concat query", e);  // ★
-    searchQuery = oldStyleConcatQuery(history, body.message);
+  // 首轮没有历史时无需改写，直接省掉一次 LLM 调用
+  let searchQuery: string = body.message;
+  if (history.length > 0) {
+    try {
+      searchQuery = await rewriteQuery(env, history.slice(-10), body.message, sessionId);
+    } catch (e) {
+      console.warn("[chat] rewriteQuery threw, fallback to concat query", e);
+      searchQuery = oldStyleConcatQuery(history, body.message);
+    }
+    if (!searchQuery.trim()) {
+      searchQuery = body.message; // 兜底：空改写结果退回原始问题
+    }
   }
-  if (!searchQuery.trim()) {
-    searchQuery = body.message;  // 兜底：空改写结果退回原始问题
-  }
-  console.log(`[chat] retrieve query=${searchQuery.slice(0, 120)}`);  // ★
+  console.log(`[chat] retrieve query=${searchQuery.slice(0, 120)}`);
 
   // 2. 向量检索——两次：内部内容用于回答，外部内容作为推荐链接（不送 LLM）
   const internalTopK = parseIntEnv(env.TOP_K, 8, 1, 20);
@@ -407,10 +430,24 @@ async function runRetrieveBranch(
   let internalMatches: RetrievalMatch[];
   let externalMatches: RetrievalMatch[];
   try {
+    // 同一次提问的内外部检索复用同一份 query embedding
+    const queryVector = await embedQuery(searchQuery, env);
     // ① 内部检索：只取内部
-    internalMatches = await retrieve(searchQuery, env, internalTopK, excludeUrls, "internal", sessionId);
-    // ② 外部检索：只取外部，按 score 阈值过滤
-    externalMatches = await retrieve(searchQuery, env, externalTopK, undefined, "external", sessionId);
+    internalMatches = await retrieve(searchQuery, env, {
+      topK: internalTopK,
+      excludeUrls,
+      sourceType: "internal",
+      sessionId,
+      queryVector,
+    });
+    // ② 外部检索：只取外部，作为推荐链接；跳过 rerank 节省一次 LLM 调用
+    externalMatches = await retrieve(searchQuery, env, {
+      topK: externalTopK,
+      sourceType: "external",
+      sessionId,
+      queryVector,
+      skipRerank: true,
+    });
   } catch (e) {
     console.error("retrieve failed", e);
     return jsonError(req, "retrieve failed", 500, allowedOrigin);
@@ -494,11 +531,16 @@ async function runAnswerFlow(
   // 非流式：读完整个流
   const reader = llmResult.stream.getReader();
   let full = "";
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (value.delta) full += value.delta;
-    if (value.done) break;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value.delta) full += value.delta;
+      if (value.done) break;
+    }
+  } catch (e) {
+    console.error("LLM stream read failed", e);
+    return jsonError(req, "LLM stream failed", 502, allowedOrigin);
   }
   // ★ 非流式空内容兜底
   if (full.trim() === "") {

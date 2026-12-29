@@ -8,6 +8,13 @@
 import { buildGradingPrompt, parseGradingResult, type GenerationMetrics } from "./metrics";
 import type { TestCase } from "./cases";
 
+function chatCompletionsUrl(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  return base.endsWith("/v1")
+    ? `${base}/chat/completions`
+    : `${base}/v1/chat/completions`;
+}
+
 interface Source {
   title: string;
   url: string;
@@ -39,7 +46,7 @@ export async function gradeAnswer(
 ): Promise<GradingResult> {
   const prompt = buildGradingPrompt(query, sources, answer, keyTerms);
 
-  const resp = await fetch(`${baseUrl.replace(/\/$/, "")}/v1/chat/completions`, {
+  const resp = await fetch(chatCompletionsUrl(baseUrl), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -98,7 +105,7 @@ export async function generateAnswer(
 参考资料：
 ${sources.map((s, i) => `[${i}] ${s.title}\n${s.text}`).join("\n\n")}`;
 
-  const resp = await fetch(`${baseUrl.replace(/\/$/, "")}/v1/chat/completions`, {
+  const resp = await fetch(chatCompletionsUrl(baseUrl), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

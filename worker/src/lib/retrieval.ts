@@ -153,14 +153,30 @@ export interface ExcludeUrlsOption {
   factor: number;
 }
 
+export interface RetrieveOptions {
+  topK?: number;
+  excludeUrls?: ExcludeUrlsOption;
+  sourceType?: "internal" | "external";
+  sessionId?: string;
+  /** 跳过 LLM rerank（外部推荐链接等低价值场景，节省一次 LLM 调用） */
+  skipRerank?: boolean;
+  /** 复用已计算的 query embedding（同一 query 同时检索内部与外部时避免重复 embedding） */
+  queryVector?: number[];
+}
+
 export async function retrieve(
   query: string,
   env: Env,
-  topK?: number,
-  excludeUrls?: ExcludeUrlsOption,
-  sourceType?: "internal" | "external",
-  sessionId?: string
+  options: RetrieveOptions = {}
 ): Promise<RetrievalMatch[]> {
+  const {
+    topK,
+    excludeUrls,
+    sourceType,
+    sessionId,
+    skipRerank = false,
+    queryVector: precomputedVector,
+  } = options;
   const requestedK = topK ?? parseInt(env.TOP_K || "8", 10);
   const k = Math.min(50, Math.max(1, Number.isFinite(requestedK) ? Math.floor(requestedK) : 8));
   const parsedMinScore = parseFloat(env.MIN_SCORE ?? "0.55");
@@ -168,7 +184,7 @@ export async function retrieve(
 
   // ① 向量检索初筛（多取一些，RRF 后再做限制）
   // ★ Vectorize 限制：returnMetadata=all 时 topK 最大 50（code 40025），钳制避免 agent 传大 top_k 时越界
-  const queryVector = await embedQuery(query, env);
+  const queryVector = precomputedVector ?? (await embedQuery(query, env));
   const results = await env.VECTORIZE.query(queryVector, {
     topK: Math.min(k * 4, 50),
     returnMetadata: "all",
@@ -227,7 +243,9 @@ export async function retrieve(
 
   // ⑦ Rerank（取融合后 topK 做 LLM 二次排序）
   const toRerank = fused.slice(0, k);
-  const reranked = await rerankWithLLM(query, toRerank, env, sessionId);
+  const reranked = skipRerank
+    ? toRerank
+    : await rerankWithLLM(query, toRerank, env, sessionId);
 
   // ⑧ 合并 rerank 结果（保留未 rerank 的候选）
   const rerankedIds = new Set(reranked.map((m) => m.id));
