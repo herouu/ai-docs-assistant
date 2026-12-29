@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+worker/node_modules/
+
+# build / cache
+.cache/
+dist/
+worker/.wrangler/
+worker/dist-test*/
+
+# secrets
+.env
+.env.*
+!.env.example
+worker/.dev.vars
+worker/wrangler.toml.local
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

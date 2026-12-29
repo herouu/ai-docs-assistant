@@ -1,0 +1,293 @@
+# AI Docs Assistant Worker
+
+Cloudflare Worker 后端：结合 RAG（检索增强生成），把文档 markdown 与精选外站内容 embedding 存入 Vectorize，访客提问时检索相关片段并流式返回回答。
+
+LLM 走 **OpenAI Chat Completions 兼容协议**，默认示例配置为 OpenCode Go（`/zen/go/v1/chat/completions`，注意 `/go/` 子路径）；也可换成 OpenAI、DeepSeek 或其他兼容端点。
+
+## 架构
+
+```
+访客浏览器
+  ↓ POST /api/chat
+Cloudflare Worker
+  ├─ Vectorize.query()       检索相关 chunks（向量 + BM25 RRF）
+  ├─ buildSystemPrompt()     拼 prompt（区分站内 / 外站）
+  └─ callLLM()               OpenAI 兼容流式接口
+       ↓
+   ${OPENAI_BASE_URL}/v1/chat/completions
+```
+
+构建时索引（项目根 `scripts/build-embeddings.ts`）：
+
+```
+markdown → LLM 摘要（带缓存）→ chunk → Workers AI embedding (bge-m3) → Vectorize upsert
+外链（🤖 / {.ai-ref}）→ fetch → Readability → LLM 摘要（带缓存）→ chunk → embedding → Vectorize
+```
+
+## 文件结构
+
+```
+worker/
+├─ src/
+│  ├─ index.ts            主入口，fetch handler（/api/chat、/api/health）
+│  ├─ types.ts            共享类型
+│  └─ lib/
+│     ├─ llm.ts           LLM 调用（流式/非流式/tools）+ query embedding + prompt
+│     ├─ retrieval.ts     向量检索 + BM25 RRF 融合 + LLM Rerank + readArticleByUrl
+│     ├─ rewrite.ts       意图分类 + 查询改写
+│     ├─ agent.ts         Agentic RAG ReAct 工具循环
+│     ├─ session.ts       KV 多轮会话（history / readUrls）
+│     ├─ budget.ts        每日全局预算（KV 计数器）
+│     ├─ site.ts          站点信息（SITE_NAME / SITE_URL / SITE_INTRO）
+│     └─ cors.ts          CORS + 限流
+├─ scripts/               test-llm / test-toolcalls / test-agent 诊断脚本
+├─ wrangler.toml          部署配置（绑定 + vars）
+├─ package.json
+└─ tsconfig.json
+```
+
+## 部署步骤
+
+### 1. 准备账号与 API Key
+
+- Cloudflare 账号（Account ID 在控制台右下角或 URL `/account/:id/...`）
+- LLM API Key（任意 OpenAI 兼容端点；默认示例为 OpenCode Go：https://opencode.ai/auth）
+
+### 2. 安装依赖并登录 wrangler
+
+```sh
+cd worker
+pnpm install
+pnpm exec wrangler login
+```
+
+### 3. 创建 Vectorize index 与 KV
+
+```sh
+pnpm exec wrangler vectorize create ai-docs-index --dimensions=1024 --metric=cosine
+pnpm exec wrangler kv namespace create DAILY_BUDGET
+```
+
+`dimensions=1024` 对应 Workers AI 的 `bge-m3` embedding 模型（多语言，含中文）。
+
+把 KV 输出的 `id` 填入 `wrangler.toml` 的 `[[kv_namespaces]]`，并修改：
+
+```toml
+name = "ai-docs-assistant"
+# ...
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "ai-docs-index"
+
+[vars]
+SITE_NAME = "你的文档站"
+SITE_URL = "https://your-docs.example.com"
+SITE_INTRO = "这是你的文档站简介……"
+ALLOWED_ORIGIN = "https://your-docs.example.com"
+```
+
+> ⚠️ `wrangler.toml` 中的 KV `id` 属于你的部署配置，开源仓库中保持占位符 `REPLACE_WITH_YOUR_KV_NAMESPACE_ID`，不要提交真实值到公开仓库（可改用私有配置或 `wrangler secret` / 环境变量）。
+
+### 4. 注入 API Key 并部署
+
+```sh
+# 注入 LLM API key（不回显，输入后回车）
+pnpm exec wrangler secret put OPENAI_API_KEY
+# 可选：走 AI Gateway
+# pnpm exec wrangler secret put AI_GATEWAY_ID
+
+pnpm deploy
+```
+
+部署成功会输出：
+
+```
+Published ai-docs-assistant (xx sec)
+  https://ai-docs-assistant.<你的子域>.workers.dev
+```
+
+### 5. 配置前端 endpoint
+
+在前端配置中把 `endpoint` 改成上一步 URL（见根目录 README 与 `widget/README.md`）：
+
+```ts
+export const aiConfig = {
+  endpoint: "https://ai-docs-assistant.<你的子域>.workers.dev",
+  enabled: true,
+};
+```
+
+### 6. 构建嵌入索引并验证
+
+```sh
+cd ..
+export CLOUDFLARE_ACCOUNT_ID=你的account_id
+export CLOUDFLARE_API_TOKEN=你的token
+export OPENAI_API_KEY=你的key
+pnpm embeddings:reset
+```
+
+打开前端站点 → 右下角 AI 按钮 → 提问 → 应看到流式输出与来源列表。
+
+## 环境变量汇总
+
+| 作用域 | 何时读 | 在哪设 | 变量 |
+|---|---|---|---|
+| **构建时** | 构建索引/评估脚本 | 本地 Shell / CI 环境变量 | `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`LLM_MODEL`、`VECTORIZE_INDEX`、`EMBEDDING_MODEL` 等 |
+| **Worker 运行时** | 每次 `/api/chat` | `wrangler.toml [vars]` + `wrangler secret put` | 见下表 |
+
+### Worker vars（`wrangler.toml`）
+
+| 名称 | 默认值 | 说明 |
+|---|---|---|
+| `LLM_MODEL` | `deepseek-v4-flash` | OpenAI 兼容模型 ID |
+| `OPENAI_BASE_URL` | `https://opencode.ai/zen/go` | 脚本自动拼 `/v1/chat/completions`，**不要带 `/v1`** |
+| `WORKERS_AI_EMBEDDING` | `@cf/baai/bge-m3` | embedding 模型（1024 维，与 index 一致） |
+| `SITE_NAME` | `文档站` | 站点名称（prompt / 寒暄回复） |
+| `SITE_URL` | — | 站点 URL（prompt） |
+| `SITE_INTRO` | 通用技术文档站简介 | 注入 system prompt 的站点简介 |
+| `CHITCHAT_REPLY` | 内置文案 | 可选，覆盖寒暄快路径回复 |
+| `ALLOWED_ORIGIN` | — | 生产域名；多个用逗号分隔；localhost / 127.0.0.1 / 192.168.x.x 由代码内置放行 |
+| `TOP_K` | `8` | 检索返回数量 |
+| `MIN_SCORE` | `0.55` | 向量分数阈值（代码未配置时兜底 `0.72`，建议显式填写） |
+| `MAX_HISTORY` | `10` | 对话历史最大轮次 |
+| `DISABLE_THINKING` | `true` | 透传 `thinking: { type: "disabled" }`，非推理模型可忽略 |
+| `AGENTIC_MODE` | `false` | `true` 开启 Agentic RAG 工具调用循环 |
+| `MAX_AGENT_STEPS` | `3` | Agent 最大循环步数 |
+
+### Worker secrets
+
+| 名称 | 说明 |
+|---|---|
+| `OPENAI_API_KEY` | LLM 端点的 API key（不是 CF token） |
+| `AI_GATEWAY_ID` | 可选，Cloudflare AI Gateway ID |
+
+## API
+
+### POST /api/chat
+
+请求：
+
+```json
+{
+  "message": "Docker 容器怎么调试？",
+  "history": [
+    { "role": "user", "content": "..." },
+    { "role": "assistant", "content": "..." }
+  ],
+  "stream": true,
+  "sessionId": "可选-前端生成的会话 ID"
+}
+```
+
+响应（SSE）：
+
+```
+event: sources
+data: [{"title":"...","url":"...","type":"internal","summary":"文章摘要...","score":0.82}]
+
+event: recommendedLinks
+data: [{"title":"...","url":"...","type":"external","summary":"...","score":0.71}]
+
+event: delta
+data: "Docker"
+
+event: delta
+data: " 容器"
+
+event: end
+data: {}
+```
+
+Agent 模式额外事件：`tool_call` / `tool_result`。
+
+非流式（`stream: false`）：
+
+```json
+{ "answer": "...", "sources": [], "recommendedLinks": [] }
+```
+
+### GET /api/health
+
+返回 `{ "ok": true, "ts": 1730000000000 }`。
+
+### GET /
+
+返回纯文本接口说明。
+
+## 切换模型
+
+修改 `wrangler.toml` 的 `LLM_MODEL`（及 `OPENAI_BASE_URL`）后 `pnpm deploy`。
+
+Common 配置示例：
+
+| 端点 | `OPENAI_BASE_URL` | 模型示例 |
+|---|---|---|
+| OpenCode Go | `https://opencode.ai/zen/go` | `deepseek-v4-flash`、`minimax-m3`、`qwen3.7-plus`、`kimi-k2.7-code`、`deepseek-v4-pro` |
+| OpenAI | `https://api.openai.com` | `gpt-4o-mini` 等 |
+| DeepSeek | `https://api.deepseek.com` | `deepseek-chat` 等 |
+
+> 端点必须兼容 OpenAI `/v1/chat/completions` 协议；使用 tools 时需要支持 `tool_calls`。DeepSeek 在 Agent 模式多轮回传 assistant 消息时可能需要携带 `reasoning_content`（代码已保留并回传）。
+
+## 限流与每日预算
+
+### 1. 内存限流（内置）
+
+默认 30 req/min/IP（单实例有效）。多实例/生产建议配置 Cloudflare Rate Limiting：
+
+- 控制台 → Workers & Pages → 选 worker → Settings → Limits → Rate Limiting Rules → 创建规则（如 30 次 / 60 秒）
+- 可选择在 `wrangler.toml` 声明 binding：
+
+```toml
+[[unsafe.bindings]]
+type = "ratelimit"
+name = "RATE_LIMITER"
+namespace_id = "xxxx"
+simple = { limit = 30, period = 60 }
+```
+
+未配置 binding 时自动回退内存限流。
+
+### 2. 每日全局预算（KV 计数器）
+
+`budget.ts` 中 `DAILY_BUDGET_LIMIT = 500`：按成功 LLM 调用次数计数，key 为 `budget:YYYY-MM-DD`（UTC），每天 0 点过期。未配置 `DAILY_BUDGET` binding 时 fail-open。
+
+## 外部知识源标记
+
+```markdown
+[DeepSeek 官方文档](https://api-docs.deepseek.com/) 🤖
+[Kubernetes 排错指南](https://kubernetes.io/docs/tasks/debug/){.ai-ref}
+```
+
+下次 `pnpm embeddings:external` / `pnpm embeddings:reset` 时会被抓取入库，运行时作为推荐链接展示。
+
+## 故障排查
+
+| 现象 | 原因 | 修复 |
+|---|---|---|
+| `wrangler deploy` 失败 | API token 无 Workers 写权限 / KV id 未填 | 检查 token 权限与 `wrangler.toml` 的 KV id |
+| Worker 部署后 502 / LLM 401 | `OPENAI_API_KEY` 没设或类型错 | `wrangler secret list`；确认是 LLM 端点的 key |
+| Worker 报 LLM 404 | endpoint 或模型名错 | 确认 `OPENAI_BASE_URL` 不带 `/v1`，模型名在套餐内 |
+| `expected X dimensions, got Y` | index 维度与 embedding 不匹配 | 删除重建 index（1024 维）后 `pnpm embeddings:reset` |
+| 流式不流 / 首 token 很慢 | 上游模型延迟 / 思考模式 | 确认 `DISABLE_THINKING=true` 或换非推理模型；查看 `wrangler tail` |
+| 提问报 CORS | Origin 不在白名单 | 把前端域名加入 `ALLOWED_ORIGIN`（逗号分隔） |
+| 检索无结果 | 索引未入库 / `MIN_SCORE` 过高 | 查 `.cache/embed-summary.json`，调低 `MIN_SCORE` 或重建索引 |
+| 预算耗尽 | 超过每日 500 次 | 修改 `DAILY_BUDGET_LIMIT` 或等 UTC 跨日 |
+
+## 诊断脚本
+
+在 `worker/` 目录下、准备好 `.dev.vars`（`OPENAI_API_KEY=...`）后运行：
+
+```sh
+node scripts/test-llm.mjs         # 直连 LLM：non-stream / stream / 大 system prompt / TTFT
+node scripts/test-toolcalls.mjs   # 验证模型 function calling / tool_calls / thinking 兼容性
+# 需先启动本地 worker（wrangler dev）且 AGENTIC_MODE=true
+node scripts/test-agent.mjs       # Agentic 端到端多轮用例
+```
+
+## 成本估算
+
+- Workers：10 万请求/天 免费额度
+- Vectorize：30M 维向量/月 免费额度
+- Workers AI embedding：按 Workers AI 免费额度
+- LLM：按 token 计费（唯一主要成本），可调 `TOP_K`、`MAX_HISTORY`、`MAX_AGENT_STEPS` 与每日预算控制

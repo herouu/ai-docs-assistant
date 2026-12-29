@@ -1,0 +1,17 @@
+{
+  "name": "ai-docs-assistant-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --experimental-vectorize-bind-to-prod",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241224.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^3.95.0"
+  }
+}

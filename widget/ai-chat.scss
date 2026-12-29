@@ -1,0 +1,544 @@
+/**
+ * AI Chat 浮动按钮 + 对话框样式
+ * 同时兼容 Teek 与 VitePress 默认主题变量（全部通过 CSS 变量取色）
+ */
+
+.ai-chat {
+  position: fixed;
+  right: 32px;            // 与 .tk-right-bottom-button 容器同右偏移，左右对齐
+  bottom: 146px;          // AI 按钮位于 back-to-top 顶部上方 16px 间隙
+  z-index: 9999;
+
+  // 主题变量桥接：优先 Teek，其次 VitePress 默认主题，最后兜底色
+  --ai-bg: var(--tk-bg-color, var(--vp-c-bg, #ffffff));
+  --ai-text: var(--tk-text-color, var(--vp-c-text-1, inherit));
+  --ai-text-secondary: var(--tk-text-color-secondary, var(--vp-c-text-2, #666));
+  --ai-border: var(--tk-border-color, var(--vp-c-divider, rgba(0, 0, 0, 0.08)));
+  --ai-accent: var(--tk-theme-color, var(--vp-c-brand-1, #3b82f6));
+  --ai-code-bg: var(--tk-code-bg-color, var(--vp-c-default-soft, rgba(0, 0, 0, 0.04)));
+  --ai-card-shadow: var(--tk-card-shadow, 0 4px 16px rgba(0, 0, 0, 0.12));
+  --ai-transition: var(--tk-transition-duration, 0.3s);
+
+  // ── 浮动按钮 ─────────────────────────────────
+  &__trigger {
+    width: 37px;
+    height: 37px;
+    border-radius: 50%;
+    border: none;
+    background: var(--ai-bg);
+    cursor: pointer;
+    box-shadow: var(--ai-card-shadow);
+    transition: background-color var(--ai-transition) ease,
+                box-shadow var(--ai-transition) ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &:hover {
+      background-color: var(--ai-accent);
+      box-shadow: 0 0 15px var(--ai-accent);
+      color: var(--vp-c-white);
+    }
+  }
+
+  // ── 对话面板 ─────────────────────────────────
+  &__panel {
+    width: min(360px, calc(100vw - 32px));
+    height: min(540px, calc(100vh - 140px));
+    background: var(--ai-bg);
+    border: 1px solid var(--ai-border);
+    border-radius: 14px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: ai-chat-slide-up 0.24s ease-out;
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--ai-border);
+    background: var(--ai-accent);
+    color: #fff;
+
+    .ai-chat--open & {
+      // 标题区域使用主题色背景
+    }
+  }
+
+  &__title {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  &__icon-btn {
+    width: 28px;
+    height: 28px;
+    border: none;
+    background: transparent;
+    color: #fff;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+  }
+
+  // ── 消息列表 ─────────────────────────────────
+  &__messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    scrollbar-width: thin;
+  }
+
+  &__empty {
+    color: var(--ai-text-secondary);
+    font-size: 14px;
+
+    p {
+      margin: 6px 0;
+    }
+
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 8px 0 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+  }
+
+  &__suggestion {
+    text-align: left;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px dashed var(--ai-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ai-text);
+    cursor: pointer;
+    font-size: 13px;
+    transition: all 0.15s;
+
+    &:hover {
+      border-color: var(--ai-accent);
+      background: color-mix(in srgb, var(--ai-accent) 8%, transparent);
+    }
+  }
+
+  // ── 单条消息 ─────────────────────────────────
+  &__msg {
+    display: flex;
+
+    &--user {
+      justify-content: flex-end;
+
+      .ai-chat__msg-bubble {
+        background: var(--ai-accent);
+        color: #fff;
+        max-width: 85%;
+      }
+    }
+
+    &--assistant {
+      justify-content: flex-start;
+
+      .ai-chat__msg-bubble {
+        background: var(--ai-code-bg);
+        color: var(--ai-text);
+        max-width: 92%;
+      }
+    }
+  }
+
+  &__msg-bubble {
+    position: relative;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.6;
+    word-wrap: break-word;
+  }
+
+  &__msg-content {
+    :deep(p) {
+      margin: 4px 0;
+    }
+
+    :deep(p:first-child) {
+      margin-top: 0;
+    }
+
+    :deep(p:last-child) {
+      margin-bottom: 0;
+    }
+
+    :deep(pre) {
+      background: rgba(0, 0, 0, 0.3);
+      color: #f8f8f2;
+      padding: 8px 12px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 12px;
+      margin: 8px 0;
+    }
+
+    :deep(code) {
+      background: rgba(0, 0, 0, 0.08);
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-size: 0.9em;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    :deep(pre code) {
+      background: transparent;
+      padding: 0;
+    }
+
+    :deep(ul),
+    :deep(ol) {
+      margin: 6px 0;
+      padding-left: 22px;
+    }
+
+    :deep(a) {
+      color: var(--ai-accent);
+      text-decoration: underline;
+    }
+
+    .ai-chat__msg--user & :deep(a) {
+      color: #fff;
+    }
+  }
+
+  // ── 工具调用进度 ─────────────────────────────────
+  &__tools {
+    margin-bottom: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  &__tool {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    color: var(--ai-text-secondary);
+    line-height: 1.4;
+  }
+
+  &__tool-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--ai-accent);
+  }
+
+  &__tool-svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  &__tool-name {
+    flex-shrink: 0;
+  }
+
+  &__tool-result {
+    color: var(--ai-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  &__tool-loading {
+    font-style: italic;
+    opacity: 0.75;
+  }
+
+  // ── 参考资料 ─────────────────────────────────
+  &__sources {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--ai-border);
+    font-size: 12px;
+  }
+
+  &__sources-title {
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: var(--ai-text-secondary);
+  }
+
+  &__sources ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  &__sources a {
+    color: var(--ai-text);
+    text-decoration: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+
+    &:hover {
+      color: var(--ai-accent);
+    }
+  }
+
+  &__source-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  &__source-summary {
+    color: var(--ai-text-secondary);
+    font-size: 11px;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  &__source-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 10px;
+    flex-shrink: 0;
+
+    &--internal {
+      background: color-mix(in srgb, var(--ai-accent) 15%, transparent);
+      color: var(--ai-accent);
+    }
+
+    &--external {
+      background: rgba(16, 185, 129, 0.15);
+      color: #10b981;
+    }
+  }
+
+  // ── 推荐链接（深入阅读）──────────────────────────
+  &__recommended {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--ai-border);
+    font-size: 12px;
+  }
+
+  &__recommended-title {
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: var(--ai-text-secondary);
+  }
+
+  &__recommended-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  &__recommended-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  &__recommended-list a {
+    color: var(--ai-accent);
+    text-decoration: none;
+    font-size: 12px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  &__recommended-score {
+    font-size: 11px;
+    color: var(--ai-text-secondary);
+    flex-shrink: 0;
+  }
+
+  &__copy {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    padding: 2px 8px;
+    border: none;
+    background: transparent;
+    color: var(--ai-text-secondary);
+    font-size: 11px;
+    cursor: pointer;
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity 0.15s;
+
+    .ai-chat__msg-bubble:hover & {
+      opacity: 1;
+    }
+
+    &:hover {
+      background: rgba(0, 0, 0, 0.06);
+    }
+  }
+
+  // ── 输入区 ───────────────────────────────────
+  &__footer {
+    display: flex;
+    gap: 8px;
+    padding: 10px;
+    border-top: 1px solid var(--ai-border);
+    background: var(--ai-bg);
+  }
+
+  &__input {
+    flex: 1;
+    resize: none;
+    padding: 8px 10px;
+    border: 1px solid var(--ai-border);
+    border-radius: 8px;
+    font-size: 14px;
+    font-family: inherit;
+    background: var(--ai-bg);
+    color: var(--ai-text);
+    outline: none;
+    transition: border-color 0.15s;
+    max-height: 120px;
+
+    &:focus {
+      border-color: var(--ai-accent);
+    }
+  }
+
+  &__send {
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: var(--ai-accent);
+    color: #fff;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-end;
+    transition: opacity 0.15s, transform 0.15s;
+
+    &:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+
+  // ── 加载动画 ─────────────────────────────────
+  &__typing {
+    display: flex;
+    gap: 4px;
+    padding: 4px 0;
+
+    span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ai-text-secondary);
+      animation: ai-chat-typing 1.4s infinite ease-in-out both;
+
+      &:nth-child(1) { animation-delay: -0.32s; }
+      &:nth-child(2) { animation-delay: -0.16s; }
+    }
+  }
+
+  // ── 错误提示 ─────────────────────────────────
+  &__error {
+    color: #ef4444;
+    font-size: 12px;
+    padding: 6px 12px;
+    background: rgba(239, 68, 68, 0.08);
+    border-radius: 6px;
+  }
+}
+
+// ── 动画 ─────────────────────────────────────────
+@keyframes ai-chat-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ai-chat-typing {
+  0%, 80%, 100% {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+// ── 移动端适配 ─────────────────────────────────
+// 触发按钮 + 面板在 ≤ 719px 断点跟随 Teek .tk-right-bottom-button 的位移
+@media (max-width: 719px) {
+  .ai-chat {
+    right: 16px;          // 对齐 Teek 移动端 right
+    bottom: 130px;        // back-top 顶部上方 16px 间隙（移动端几何）
+  }
+}
+
+// 面板在窄屏走近全屏；触发按钮保留桌面外观（颜色/阴影/尺寸，不缩放）
+@media (max-width: 640px) {
+  .ai-chat__panel {
+    width: calc(100vw - 24px);
+    height: calc(100vh - 120px);
+  }
+}
