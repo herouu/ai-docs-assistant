@@ -68,6 +68,13 @@ async function chitchatFastPath(
     console.warn("[chat] persistRound failed in chitchat fast-path:", e);
   }
 
+  if (body.stream === false) {
+    return Response.json(
+      { answer: reply, sources: [], recommendedLinks: [] },
+      { headers: corsHeaders(req.headers.get("origin") || "", allowedOrigin) }
+    );
+  }
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
