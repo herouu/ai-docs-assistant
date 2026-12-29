@@ -10,11 +10,11 @@ import { callLLMComplete } from "./llm";
 
 /** 意图分类 system prompt：三选一输出，禁止解释 */
 const INTENT_SYSTEM_PROMPT = `你是对话意图分类器。根据用户最近几轮消息和当前问题，判断用户意图，只输出一个词，不要解释、不要多余内容：
-- chitchat：闲聊、问候、感谢、通用知识问答，不依赖本站资料
+- chitchat：纯寒暄、问候、感谢、告别等社交客套，不包含任何知识或技术问题
 - followup：对上一轮回答的追问或指代（"为什么推荐这个""这个怎么用""它和那个区别"），依赖上一轮推荐的资料
-- retrieve：需要从站内/外站资料库检索的新问题
+- retrieve：任何需要知识、技术、事实回答的问题（无论站内是否有资料），以及需要从站内/外站资料库检索的新问题
 
-只输出 chitchat / followup / retrieve 三选一。`;
+不确定时优先输出 retrieve。只输出 chitchat / followup / retrieve 三选一。`;
 
 /**
  * 意图分类。

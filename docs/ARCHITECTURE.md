@@ -18,7 +18,7 @@ markdown / 外链 → LLM 摘要（缓存）→ chunk（预计算 BM25 termFreq�
 - **意图分类路由**：`classifyIntent` 三分支（`chitchat` / `followup` / `retrieve`）；`chitchat` 走快路径不调 LLM。
 - **多轮查询改写**：`rewriteQuery` 结合最近对话把指代问题改写为自包含问题。
 - **混合检索**：向量 topK×4 初筛 + 基于 chunk metadata `termFreq` 的 BM25 打分，RRF 融合（`VEC_WEIGHT=0.6` / `BM25_WEIGHT=0.4` / `RRF_K=60`）。
-- **阈值过滤**：`MIN_SCORE` 以下的资料不进入 prompt。
+- **阈值过滤**：向量分达 `MIN_SCORE` 或 BM25 命中（`BM25_MIN_SCORE`）的候选进入 RRF 融合与 rerank，再进入 prompt。
 - **已推荐 URL 降权**：会话 KV 记录已推荐 URL，向量分与 RRF 前后各降权一次。
 - **LLM Rerank**：对融合后 topK 候选调 LLM 二次排序，失败降级为 hybrid 顺序。
 - **多轮会话持久化**：KV 保存最近 `SESSION_MAX_ROUNDS=10` 轮历史与已推荐 URL（最多 100 个）。

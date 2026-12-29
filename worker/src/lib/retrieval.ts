@@ -190,8 +190,9 @@ export async function retrieve(
     returnMetadata: "all",
   });
 
+  // 先不做向量阈值过滤：低向量分但 BM25 命中的候选也需要参与融合
   let candidates = (results.matches ?? [])
-    .filter((m) => m.metadata && m.score >= MIN_SCORE)
+    .filter((m) => m.metadata)
     .filter((m) => !sourceType || m.metadata!.source_type === sourceType)
     .map((m) => ({
       id: m.id,
@@ -221,13 +222,18 @@ export async function retrieve(
   // ③ 按向量分数排序
   candidates.sort((a, b) => b.score - a.score);
 
-  // ④ BM25 计算
+  // ④ BM25 计算 + 相关性过滤（向量分达标 或 BM25 命中）
   const queryTokens = tokenize(query);
   const bm25Scores = new Map<string, number>();
   for (const m of candidates) {
     const docLen = Object.values(m.metadata.termFreq ?? {}).reduce((s, v) => s + v, 0);
     bm25Scores.set(m.id, bm25Score(queryTokens, m.metadata.termFreq, docLen));
   }
+  const BM25_MIN_SCORE = 0.1;
+  candidates = candidates.filter((m) => {
+    const bm25 = bm25Scores.get(m.id) ?? 0;
+    return m.score >= MIN_SCORE || bm25 >= BM25_MIN_SCORE;
+  });
 
   // ⑤ RRF 融合
   let fused = rrfFusion(candidates, bm25Scores, k * 2);
