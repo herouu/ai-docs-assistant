@@ -146,8 +146,8 @@ Teek 主题或其他 Slot 的完整示例见 [`examples/vitepress`](./examples/v
 | `CLOUDFLARE_ACCOUNT_ID` | — | 必需，Cloudflare 账号 ID |
 | `CLOUDFLARE_API_TOKEN` | — | 必需，Vectorize:Edit + Workers AI:Read |
 | `OPENAI_API_KEY` | — | 生成摘要 / 评估用；不配则摘要回退本地截断 |
-| `OPENAI_BASE_URL` | `https://opencode.ai/zen/go` | OpenAI 兼容端点，**不要带 `/v1`** |
-| `LLM_MODEL` | `deepseek-v4-flash` | 摘要/评估模型 |
+| `OPENAI_BASE_URL` | `https://opencode.ai/inference/go/openai` | OpenAI 兼容 base，**不要带 `/v1`**（代码自动拼 `/v1/chat/completions`） |
+| `LLM_MODEL` | `deepseek-v4.1-flash` | 摘要/评估模型（OpenCode Go 模型 ID 以其 `/v1/models` 为准） |
 | `VECTORIZE_INDEX` | `ai-docs-index` | 与 `wrangler.toml` 的 `index_name` 一致 |
 | `EMBEDDING_MODEL` | `@cf/baai/bge-m3` | 维度需与 Vectorize index 一致（1024） |
 | `DOCS_DIR` | `docs` | 文档根目录 |

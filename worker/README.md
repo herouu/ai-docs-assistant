@@ -2,7 +2,7 @@
 
 Cloudflare Worker 后端：结合 RAG（检索增强生成），把文档 markdown 与精选外站内容 embedding 存入 Vectorize，访客提问时检索相关片段并流式返回回答。
 
-LLM 走 **OpenAI Chat Completions 兼容协议**，默认示例配置为 OpenCode Go（`/zen/go/v1/chat/completions`，注意 `/go/` 子路径）；也可换成 OpenAI、DeepSeek 或其他兼容端点。
+LLM 走 **OpenAI Chat Completions 兼容协议**，默认示例配置为 OpenCode Go（base `https://opencode.ai/inference/go/openai`，代码自动拼 `/v1/chat/completions`）；也可换成 OpenAI、DeepSeek 或其他兼容端点。OpenCode Go 要求请求携带自定义 `User-Agent` 与 `x-opencode-session` header，代码会使用前端 `sessionId` 自动附带。
 
 ## 架构
 
@@ -140,8 +140,8 @@ pnpm embeddings:reset
 
 | 名称 | 默认值 | 说明 |
 |---|---|---|
-| `LLM_MODEL` | `deepseek-v4-flash` | OpenAI 兼容模型 ID |
-| `OPENAI_BASE_URL` | `https://opencode.ai/zen/go` | 脚本自动拼 `/v1/chat/completions`，**不要带 `/v1`** |
+| `LLM_MODEL` | `deepseek-v4.1-flash` | OpenAI 兼容模型 ID（OpenCode Go 模型列表会更新，以 `/inference/go/v1/models` 为准） |
+| `OPENAI_BASE_URL` | `https://opencode.ai/inference/go/openai` | 自动拼 `/v1/chat/completions`，**不要带 `/v1`** |
 | `WORKERS_AI_EMBEDDING` | `@cf/baai/bge-m3` | embedding 模型（1024 维，与 index 一致） |
 | `SITE_NAME` | `文档站` | 站点名称（prompt / 寒暄回复） |
 | `SITE_URL` | — | 站点 URL（prompt） |
@@ -229,7 +229,7 @@ Common 配置示例：
 
 | 端点 | `OPENAI_BASE_URL` | 模型示例 |
 |---|---|---|
-| OpenCode Go | `https://opencode.ai/zen/go` | `deepseek-v4-flash`、`minimax-m3`、`qwen3.7-plus`、`kimi-k2.7-code`、`deepseek-v4-pro` |
+| OpenCode Go | `https://opencode.ai/inference/go/openai` | `deepseek-v4.1-flash`、`minimax-m3`、`qwen3.8-plus`、`kimi-k3`、`deepseek-v4-pro`（以 `/inference/go/v1/models` 为准） |
 | OpenAI | `https://api.openai.com` | `gpt-4o-mini` 等 |
 | DeepSeek | `https://api.deepseek.com` | `deepseek-chat` 等 |
 

@@ -34,8 +34,8 @@ function parseTomlVars(text) {
 const secret = parseKV(readFileSync(".dev.vars", "utf8"));
 const tomlVars = parseTomlVars(readFileSync("wrangler.toml", "utf8"));
 const apiKey = secret.OPENAI_API_KEY;
-const baseUrl = tomlVars.OPENAI_BASE_URL || "https://opencode.ai/zen/go";
-const model = tomlVars.LLM_MODEL || "deepseek-v4-flash";
+const baseUrl = tomlVars.OPENAI_BASE_URL || "https://opencode.ai/inference/go/openai";
+const model = tomlVars.LLM_MODEL || "deepseek-v4.1-flash";
 const url = `${baseUrl.replace(/\/$/, "")}/v1/chat/completions`;
 
 if (!apiKey) { console.error("✗ 缺少 OPENAI_API_KEY"); process.exit(1); }

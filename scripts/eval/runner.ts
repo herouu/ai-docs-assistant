@@ -11,8 +11,8 @@
  *   VECTORIZE_INDEX=ai-docs-index
  *   EMBEDDING_MODEL=@cf/baai/bge-m3
  *   OPENAI_API_KEY（LLM API key，用于生成和评分）
- *   OPENAI_BASE_URL（默认 https://opencode.ai/zen/go）
- *   LLM_MODEL（默认 deepseek-v4-flash）
+ *   OPENAI_BASE_URL（默认 https://opencode.ai/inference/go/openai）
+ *   LLM_MODEL（默认 deepseek-v4.1-flash）
  */
 
 import { writeFileSync, mkdirSync } from "fs";
@@ -39,8 +39,8 @@ const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN!;
 const VECTORIZE_INDEX = process.env.VECTORIZE_INDEX || "ai-docs-index";
 const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || "@cf/baai/bge-m3";
 const LLM_API_KEY = process.env.OPENAI_API_KEY!;
-const LLM_BASE_URL = process.env.OPENAI_BASE_URL || "https://opencode.ai/zen/go";
-const LLM_MODEL = process.env.LLM_MODEL || "deepseek-v4-flash";
+const LLM_BASE_URL = process.env.OPENAI_BASE_URL || "https://opencode.ai/inference/go/openai";
+const LLM_MODEL = process.env.LLM_MODEL || "deepseek-v4.1-flash";
 
 // ── 参数解析 ──────────────────────────────────────
 const RETRIEVAL_ONLY = process.argv.includes("--retrieval-only");

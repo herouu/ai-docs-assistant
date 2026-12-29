@@ -4,8 +4,8 @@
  * 摘要带本地缓存（.cache/summaries.json），内容未变化时跳过 LLM 调用，避免重复付费。
  * 环境变量（构建时）：
  *   OPENAI_API_KEY   必需
- *   OPENAI_BASE_URL  可选，默认 https://opencode.ai/zen/go
- *   LLM_MODEL        可选，默认 deepseek-v4-flash
+ *   OPENAI_BASE_URL  可选，默认 https://opencode.ai/inference/go/openai
+ *   LLM_MODEL        可选，默认 deepseek-v4.1-flash
  */
 
 import { createHash } from "crypto";
@@ -30,8 +30,10 @@ function readDevVars(): Record<string, string> {
 
 const devVars = readDevVars();
 const BASE_URL =
-  process.env.OPENAI_BASE_URL || devVars.OPENAI_BASE_URL || "https://opencode.ai/zen/go";
-const MODEL = process.env.LLM_MODEL || devVars.LLM_MODEL || "deepseek-v4-flash";
+  process.env.OPENAI_BASE_URL ||
+  devVars.OPENAI_BASE_URL ||
+  "https://opencode.ai/inference/go/openai";
+const MODEL = process.env.LLM_MODEL || devVars.LLM_MODEL || "deepseek-v4.1-flash";
 const API_KEY = process.env.OPENAI_API_KEY || devVars.OPENAI_API_KEY || "";
 
 const SUMMARY_CACHE_PATH = resolve(process.cwd(), ".cache/summaries.json");
